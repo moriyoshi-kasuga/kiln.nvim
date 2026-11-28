@@ -1,8 +1,9 @@
 # kiln.nvim
 
-A Git UI for Neovim in the spirit of fugitive. Its views are plain buffers
-where the motions, visual mode and yanking of Vim work, and it is configured
-from a single Lua table.
+A Git UI for Neovim in the spirit of
+[vim-fugitive](https://github.com/tpope/vim-fugitive). Its views are plain
+buffers where the motions, visual mode and yanking of Vim work, and it is
+configured from a single Lua table.
 
 <img width="1400" height="900" alt="status" src="https://github.com/user-attachments/assets/97d8ee5f-a404-44f0-b5f0-13970f8d0312" />
 
