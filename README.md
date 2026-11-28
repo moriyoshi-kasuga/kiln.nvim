@@ -5,7 +5,8 @@ A Git UI for Neovim in the spirit of
 buffers where the motions, visual mode and yanking of Vim work, and it is
 configured from a single Lua table.
 
-<img width="1400" height="900" alt="status" src="https://github.com/user-attachments/assets/97d8ee5f-a404-44f0-b5f0-13970f8d0312" />
+<img width="1400" height="900" alt="status" src="https://github.com/user-attachments/assets/2b9b7cf6-a206-44c9-853a-6fb9dfa1c57a" />
+
 
 - **Buffers, not menus.** Commands run from keys, most of them grouped by
   area under one prefix, such as `c` for commits and `r` for history. `g?`
