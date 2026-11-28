@@ -1,0 +1,1424 @@
+*kiln.txt*  A Git UI for Neovim
+
+==============================================================================
+CONTENTS                                                       *kiln-contents*
+
+  1. Introduction ................................. |kiln-introduction|
+  2. Commands ..................................... |kiln-commands|
+  3. Keys ......................................... |kiln-keys|
+  4. Status view .................................. |kiln-status|
+  5. Log view ..................................... |kiln-log|
+  6. Branch view .................................. |kiln-branch|
+  7. Diff view .................................... |kiln-diff|
+  8. Staging ...................................... |kiln-staging|
+  9. Commits ...................................... |kiln-commits|
+ 10. Editing history .............................. |kiln-history|
+ 11. Operations in progress ....................... |kiln-in-progress|
+ 12. Branches ..................................... |kiln-branches|
+ 13. Remotes ...................................... |kiln-remotes|
+ 14. Stashes ...................................... |kiln-stash|
+ 15. Message buffers .............................. |kiln-messages|
+ 16. Running git .................................. |kiln-git|
+ 17. Repository and environment ................... |kiln-repository|
+ 18. Configuration ................................ |kiln-config|
+ 19. Mappings and actions ......................... |kiln-mappings|
+ 20. Lua API ...................................... |kiln-api|
+ 21. Highlights ................................... |kiln-highlights|
+ 22. Other plugins and settings ................... |kiln-other-plugins|
+ 23. Coming from fugitive ......................... |kiln-fugitive|
+ 24. Compatibility ................................ |kiln-compatibility|
+
+==============================================================================
+1. INTRODUCTION                                     *kiln* *kiln-introduction*
+
+kiln is a Git UI in the spirit of fugitive. Its views are plain buffers where
+the motions, visual mode and yanking of Vim work, and it is configured from
+a single Lua table. Besides the status view, where files, hunks and lines
+are staged, it has a log view and a branch view that act on commits and
+branches, and history is edited from the same views.
+
+The views are the status, log, branch and diff views of a repository. The
+other buffers kiln opens are not views and have none of the view keys: a
+message or a todo list git wants edited (|kiln-messages|), what a command of
+|:Kiln-git| prints, and |:Kiln-output|, the record of the git commands kiln
+ran.
+
+Requirements: Neovim 0.12 or newer and git 2.49 or newer, on Linux or
+macOS. Run |:checkhealth| kiln to verify them and the configuration. It
+also names the commit of kiln, as `git describe` does, for bug reports.
+
+|:Kiln| opens the status view of the repository of the current buffer, and
+`g?` in a view lists its keys. The keys follow rules, so that most of them
+can be guessed (|kiln-keys|). If you come from fugitive, see |kiln-fugitive|.
+
+Keys that throw something away ask first (|kiln-config-confirm_discard|).
+The others run at once and report the way back git keeps, such as the
+previous HEAD after a rewrite. kiln has no undo.
+
+What kiln leaves to other tools on purpose, and why, is in the design
+records: https://github.com/moriyoshi-kasuga/kiln.nvim/tree/main/docs/adr
+
+==============================================================================
+2. COMMANDS                                                    *kiln-commands*
+
+                                                                       *:Kiln*
+:Kiln [kind={kind}]		Open the status view.
+
+                                                                *:Kiln-status*
+:Kiln status [kind={kind}]	Open the status view. |kiln-status|
+
+                                                                   *:Kiln-log*
+:Kiln log [{rev}...] [kind={kind}] [-- {path}...]
+			Open the log of the current branch, or of {rev}s.
+			With {path}s, only the commits that touched them
+			are listed; they are paths, not patterns. Options
+			of `git log` such as `--all` or `--author=me` can be
+			given with the revisions. Options that change how
+			`git log` prints, such as `--oneline`, `--graph`,
+			`--reverse` or `-p`, are refused, and the diff that
+			`-L` or `--summary` adds is left out. `%` and `#`
+			name the current and the alternate file
+			(|kiln-paths|). After `--`, every argument is a
+			path, `kind=` included.
+			|kiln-log|
+>vim
+			:Kiln log origin/main kind=vsplit
+			:Kiln log -- %
+			:Kiln log --all -- lua
+<
+                                                                *:Kiln-branch*
+:Kiln branch [kind={kind}]	Open the branch view. |kiln-branch|
+
+                                                                  *:Kiln-diff*
+:Kiln diff {range} [kind={kind}]
+			Open the diff view of {range}. |kiln-diff|
+
+                                                             *:Kiln-diffsplit*
+:Kiln diffsplit [{rev}]	Show the file of the current buffer beside its
+			version in the index, or in {rev}, as `dv` does: in
+			a new tab page, and the index side can be edited.
+			It takes no {kind}.
+>vim
+			:Kiln diffsplit
+			:Kiln diffsplit HEAD
+<
+                                                                *:Kiln-commit*
+:Kiln commit [-v] [kind={kind}]
+			Open the commit buffer, with the diff when `-v`
+			is given. |kiln-messages|
+
+                                                                *:Kiln-output*
+:Kiln output [kind={kind}]	Open the record of the git commands kiln ran,
+			with their output: the recent commands, and the
+			start of what each printed, with the number of
+			lines left out. kiln maps no key in it: close it
+			with |:q|, and put keys of your own in a
+			|FileType| autocommand for `kilnoutput`: >lua
+	vim.api.nvim_create_autocmd("FileType", {
+	  pattern = "kilnoutput",
+	  callback = function(ev)
+	    vim.keymap.set("n", "q", "<cmd>close<cr>", { buffer = ev.buf })
+	  end,
+	})
+<
+
+                                                                   *:Kiln-git*
+:Kiln git {args}		Run `git {args}` in the repository of the
+			current buffer. |kiln-git|
+
+{kind} is the window to open in, for this call only (|kiln-config-kind|). It
+is written `kind={kind}` so that it is not taken for a revision. A view that
+a window already shows is focused there instead, whatever {kind} says, and
+the log and diff views show the new revisions, paths or range.
+
+==============================================================================
+3. KEYS                                                            *kiln-keys*
+
+The views share these keys, and each view adds its own. The other buffers
+of kiln (|kiln-introduction|) have none of them.
+
+A key acts on what is under the cursor, or selected in visual mode, the
+same way in every view: a commit line is a commit line wherever it
+appears (the log, the commit sections of the status, the commits of a branch
+or of a diff). A key that changes commits is pressed on the commit that
+ends up changed: `rd` on the commit to drop, `rf` on the commit to fold
+into. `g?` in a view lists its mappings with what they do.
+
+Keys are grouped by area under one prefix, and the second key follows the same
+rules in every group: the doubled key is the most used command of the group
+(unless Vim keeps it, such as `yy`, `dd` and `ZZ`), `d` drops or deletes, and
+`x` is the destructive variant. An uppercase second key runs the same command
+without looking at the cursor or the selection: it acts on HEAD or the current
+branch, or asks for a branch. The lowercase key does the same when the cursor
+is not on a branch or commit line. `gL` next to `gl` is an example. `gD` and
+the keys that only move the cursor, such as `gU`, are outside this rule.
+
+	`c`	make commits			|kiln-commits|
+	`r`	rewrite history			|kiln-history|
+		and the operation in progress	|kiln-in-progress|
+	`o`	branches			|kiln-branches|
+	`p`	remotes				|kiln-remotes|
+	`Z`	stashes				|kiln-stash|
+	`d`	diff				|kiln-keys-copy|
+	`y`	copy				|kiln-keys-copy|
+
+`o` works in normal mode only, since visual mode uses it. Staging has no
+prefix: `s`, `u` and `x` are pressed most (|kiln-staging|).
+
+Type the second key within 'timeoutlen'. After that, Vim runs the prefix as
+its own command, which usually fails with |E21| since a view cannot be
+modified. For the keys of a prefix in which-key.nvim, see |kiln-which-key|.
+
+Moving and opening ~
+
+`>`  `<`  `=`	Show, hide or toggle what is under the cursor: the
+		files of a commit, the diff of a file, the commits of a
+		branch. On a heading of files, they act on every file
+		of the section; on a heading of commits or branches,
+		they fold the section. `=` toggles as in fugitive;
+		`<Tab>` is left to Vim, since most terminals send it
+		for |CTRL-I|.
+`]c`  `[c`	Next or previous hunk.
+`]m`  `[m`  `]/`  `[/`
+		Next or previous file, as in fugitive ("m" and "/"
+		appear in file names).
+`]]`  `[[`	Next or previous section heading.
+`][`  `[]`	End of the next or previous section.
+`i`		Expand the file under the cursor and go to its first
+		hunk, or go to the next file or hunk when the file is
+		already expanded.
+`*`  `#`	On the `+` or `-` of a changed line, or the indent
+		before it, search forward or backward for the line with
+		the other sign and the same text: where a moved line
+		went. Elsewhere they are the |star| and |#| of Vim.
+`<CR>`		Open what is under the cursor, changing nothing. A file
+		opens at the line under the cursor, in the window worked
+		in before by default (|kiln-config-open_file|). A commit
+		opens the diff view of what it changed, as `gd` does, a
+		stash entry shows what it holds, and a branch opens its
+		log, as `gl` does.
+		Other actions open the same in other kinds of windows. They
+		have no default keys, so that the keys of Vim keep
+		their meaning; see |kiln-open-mappings| to map them.
+`gs`  `gl`  `gb`
+		Open the status, log or branch view of the same
+		repository, in place of the current one by default
+		(|kiln-config-view_switch|). A view does not map the key that
+		opens itself, except `gs`, which goes to the Staged
+		section in the status view (|kiln-status|). `gl` opens
+		the log of the file or branch under the cursor, or the
+		log starting at the commit under the cursor; elsewhere
+		the log of HEAD. The log of a file starts at HEAD, even
+		when the file is listed inside a commit.
+`gL`		Open the log of HEAD, whatever is under the cursor. In
+		the log view, it goes back to HEAD from the log of a
+		file, a commit or a branch.
+`gd`		Open the diff view of what the branch under the cursor
+		added since it left HEAD (`HEAD...{branch}`), or of the
+		commit under the cursor or the selected commits together
+		(`{oldest}^..{newest}`).
+`gD`		Open the diff view from the commit under the cursor (or
+		the oldest selected one) to HEAD, including that commit
+		(`{commit}^..HEAD`). Named after `gd`, it looks at the
+		cursor, unlike other uppercase keys. On the oldest commit
+		of Unpushed, it shows what a push would send.
+`go`		Open |:Kiln-output|, the record of the git commands kiln
+		ran. It is a buffer of its own, not a view.
+`.`		Start `:Kiln git` on the command line with the files
+		under the cursor or selected, else the commits (a stash
+		entry as `stash@{n}`), else the branches. The cursor
+		waits after `git ` for the command, as with `.` in
+		fugitive. |kiln-git|
+`R`		Refresh the view. Views refresh by themselves; `R` is
+		for the changes they miss (|kiln-refresh|).
+`g?`		Show the mappings of the view, grouped by area.
+`gq`		Close the view. `q` is left to record macros. Closing a
+		view opened in its own tab page goes back to the tab page
+		it was opened from.
+
+Copying and diffing ~
+                                                              *kiln-keys-copy*
+
+`yc`		Copy the full hash of the commit under the cursor, or the
+		name of the branch. A register can be given: `"+yc`
+		copies to the clipboard.
+`yC`		Copy the full hash of HEAD, whatever is under the cursor.
+`yp`		Copy the path of the file under the cursor, relative to
+		the root of the repository.
+`dv`		Show the two sides of the file under the cursor in
+		Neovim's diff mode, in a new tab page: the index and the
+		worktree for an unstaged file, HEAD and the index for a
+		staged one, the parent and the commit for a file of a
+		commit, the two sides of the range in the diff view
+		(the file in the worktree when the right side is HEAD).
+		Untracked and unmerged files are refused. A worktree
+		side is the file itself and can be edited. The index
+		side can be edited too: writing it stages what it
+		holds, so |:diffput| into it and |:w| stage a hunk.
+		When the index of the file changed after the buffer was
+		loaded, writing is refused, since it would undo that
+		change; the buffer keeps its edits.
+		|:Kiln-diffsplit| does the same for the file of the
+		current buffer.
+
+Stopping ~
+
+`<C-c>`		Stop the git commands of `:Kiln git` and of the keys
+		in the repository. |kiln-stop|
+
+==============================================================================
+4. STATUS VIEW                                                   *kiln-status*
+
+The first line, the head line, shows the current branch and the HEAD commit;
+on it, the commit keys act on HEAD. During a merge, rebase, cherry-pick,
+revert or `git am`, the `In progress:` line follows and shows where the
+operation stands; on it, the commit keys act on the commit it names. When the
+branch has an upstream, an `Upstream:` line names it with how far ahead and
+behind the branch is. The sections follow:
+
+	Unmerged	files with conflicts, during an operation
+	Untracked	untracked files and directories
+	Unstaged	changes in the worktree
+	Staged		changes in the index
+	Unpushed	commits the upstream does not have. Without an
+			upstream, the commits no remote branch has,
+			shown when the repository has a remote and no
+			rebase is in progress
+	Unpulled	commits the upstream has and the branch does not
+	Stashes		the stash entries
+
+Staging is described in |kiln-staging|, the Unmerged section in
+|kiln-conflicts|, and the `In progress:` line in |kiln-in-progress|.
+
+`gu`  `gU`  `gs`
+		Go to the Untracked (`gu`), Unstaged (`gU`) or Staged
+		(`gs`) section: to its first file, or with a count to
+		that file, so `2gs` goes to the second staged file.
+		`gu` counts the files of Unmerged, Untracked and Unstaged
+		as one list, so it goes to the first of them that has
+		files.
+`gp`  `gP`	The same for the commits of Unpushed and Unpulled.
+
+==============================================================================
+5. LOG VIEW                                                         *kiln-log*
+
+The log lists commits with the branches and tags that point at them, and,
+at the right edge of the window, their author and how long ago they were
+made. That part is not in the text of the buffer, so motions, searches and
+yanks do not see it. More commits load as the cursor nears the end. The
+arguments of |:Kiln-log| choose which commits it lists.
+
+`>`  `<`  `=`	Show or hide the metadata and changed files of a commit,
+		or the diff of a file.
+`<CR>`		On a commit, open the diff view of what it changed. On
+		a file, open it as it was in that commit, at the line
+		under the cursor in its diff.
+`g/`		Ask for a regular expression and list only the commits
+		whose message matches it, ignoring case. An empty one
+		lists every commit again.
+
+In a log opened with `--grep=` or `--author=`, `g/` narrows that log further,
+and the patterns of those options then ignore case too. To limit the log in
+other ways, give options such as `--author=` or `-S` to |:Kiln-log|: >vim
+	:Kiln log -Sparse_args
+<
+
+==============================================================================
+6. BRANCH VIEW                                                   *kiln-branch*
+
+The branch view lists the local branches, then the branches of each remote,
+most recently committed first, with the current branch at the top. A local
+branch shows its upstream and how far ahead and behind it is, `[gone]` when
+the upstream was deleted, and `merged` when HEAD has all its commits. A branch
+that another worktree has checked out is marked with `+`, as `git branch`
+marks it, and shows the path of that worktree. A branch at the same commit as
+HEAD is not marked `merged`. Each branch ends with the subject of its tip;
+how long ago the tip was made and the path of the worktree are at the right
+edge of the window, outside the text, as in the log. During a rebase, the
+head line says so.
+
+`>`  `<`  `=`	Show the commits only the branch has and the commits only
+		HEAD has. A commit whose change the other side has too,
+		cherry-picked or rebased, is faded and says so at the
+		right edge.
+`x`		Delete the branches under the cursor or selected
+		(|kiln-branches-delete|).
+
+`<CR>` and `gl` open the log of the branch (|kiln-keys|), and the branch keys
+act on the branch under the cursor: `oo` switches to it, `od` deletes it
+(|kiln-branches|).
+
+==============================================================================
+7. DIFF VIEW                                                       *kiln-diff*
+
+The diff view shows what changed between two revisions, the way a pull
+request does. `A...B` compares B with the merge base of A and B (what B added
+since it left A), `A..B` compares A and B directly, and `A` alone means
+`A...HEAD`. `gd` and `gD` open it from the other views without typing a
+range.
+
+The first line shows the range, and for `A...B` the merge base. `Commits`
+lists the commits of the range as commit lines, and `Files` the changed files
+with how many lines each adds and removes.
+
+`>`  `<`  `=`	Show or hide the diff of a file.
+`<CR>`		Open the file as it is on the right side. When that side
+		is HEAD, open the file in the worktree instead, at the
+		line under the cursor, shifted by the uncommitted
+		changes.
+`cp`  `cr`	Apply the files, hunks or lines to the worktree, or their
+		reverse. Nothing changes when they do not apply cleanly.
+
+==============================================================================
+8. STAGING                                                      *kiln-staging*
+
+`s`, `u` and `x` stage, unstage and discard what is under the cursor or
+selected in the status view: a section, a file, a hunk or lines. On the
+commits of every view, `u` and `x` take changes out of the commit instead,
+picked the same way (|kiln-history-take-out|).
+
+`s`		Stage.
+`u`		Unstage.
+`x`		Discard (|kiln-discard|), after asking: unstaged files,
+		hunks and lines, and staged files, which go back to
+		HEAD. Staged hunks and lines are refused; unstage them
+		first.
+
+What they take ~
+
+On a section heading they act on the whole section, so `u` on the Staged
+heading unstages everything, including the files a long section does not
+list (|kiln-config-status| `max_files`). In normal mode the cursor can be
+anywhere in a hunk to act on the whole hunk. To act on single lines, select
+them in visual mode; a hunk header in the selection adds none of its lines.
+A selection can span several files and sections. When it holds lines of a
+diff, it takes those lines only: the file lines and section headings it
+crosses add nothing. When it holds no diff lines, the file lines and headings
+in it take their whole files.
+
+Untracked files go as a whole. So do renamed and binary files, submodules,
+symlinks and type changes (such as a file that became a symlink): their hunks
+and lines are refused, their file line works. Expanded, an untracked file
+shows its content; a file git counts as binary, or one too large to show,
+shows a line saying so instead.
+
+A file added with `git add -N` stages and discards hunks and lines like any
+other. A selection of every line of a file stands for the whole file: `u` on
+every line of a staged new file unstages it, which leaves it untracked, `x`
+on every line of a file added with `git add -N` deletes it, and on a deleted
+file `s` stages the deletion and `x` brings the file back. Part of a deleted
+file can be staged, but not unstaged or discarded.
+
+Discarding ~
+                                                                *kiln-discard*
+Discarding reverts unstaged changes in the worktree, resets staged files to
+HEAD and deletes untracked files and files added with `git add -N`.
+Untracked directories go as with `git clean -d`: ignored files and nested
+repositories in them are kept. It asks first, since kiln has no undo, unless
+|kiln-config-confirm_discard| is off. Discarding a file is refused when
+bringing it back would overwrite a file git does not track: one at its path
+(after `git rm --cached`, or at the old path of a rename), a directory in its
+place, or a file in place of its directory. Before the first commit, staged
+files cannot be discarded, since there is no HEAD to go back to. As with
+`git restore`, discarding an unstaged submodule leaves it as it is.
+
+==============================================================================
+9. COMMITS                                                      *kiln-commits*
+
+`cc`, `cv`, `ca`, `ce` and `cw` make a commit or amend HEAD, and open the
+message in a buffer (|kiln-messages|), except `ce`, which keeps it. The other
+commit keys act on the commit under the cursor, or the selected commits, on
+the commit lines of every view. On the head line of the status view they act
+on HEAD, and on the `In progress:` line on the commit it names. On a stash
+entry line they are refused.
+
+`cc`		Commit the staged changes.
+`cv`		The same, with the diff in the message buffer.
+`ca`		Amend HEAD, with its message open for editing.
+`ce`		Amend HEAD with the staged changes, keeping its message.
+`cw`		Reword HEAD, leaving the staged changes out.
+`cf`  `cs`	Create a `fixup!` or `squash!` commit for the commit.
+`ci`  `cq`	Fold the staged changes into the commit now.
+`cp`		Cherry-pick the commits.
+`cr`		Revert them.
+
+Fixups ~
+                                             *kiln-instant-fixup* *kiln-fixup*
+`cf` and `cs` record the staged changes as a `fixup!` or a `squash!` commit
+for the commit under the cursor, which `rf` or `rq` on that commit folds in
+later (|kiln-history-fold|).
+
+`ci` and `cq` do both at once, an instant fixup. `ci` on HEAD amends it; an
+older commit gets a fixup commit that a rebase squashes into it right away,
+and other `fixup!` commits stay. `cq` does the same with a `squash!` commit,
+HEAD included, and opens the joined messages for editing; closing them without
+writing aborts the rebase and leaves the `squash!` commit at HEAD. When the
+rebase stops on a conflict, it is left in progress (|kiln-in-progress|).
+
+Cherry-pick and revert ~
+
+`cp` cherry-picks the commit, or the selected commits oldest first. `cr`
+reverts it, or the selected commits newest first, with each message open for
+editing. Closing a message without writing stops the revert there with the
+changes of that commit staged, as git does. With several commits, the revert
+stays in progress for `rr`, `rs` or `ra`. With one, nothing is in progress,
+and `x` on the Staged heading throws the changes away. The action
+`revert_no_commit` reverts into the index and the worktree without
+committing.
+
+On files, hunks or lines of a commit or a stash entry, `cp` and `cr` apply
+them, or their reverse, to the worktree only, and change nothing when they
+do not apply cleanly.
+
+==============================================================================
+10. EDITING HISTORY                                             *kiln-history*
+
+The keys below rewrite history from the commits under the cursor or selected,
+in every view. Most of them run a rebase without showing its todo list; `ri`,
+`ru` and `rp` show it. Each reports the way back (|kiln-history-way-back|).
+A key that rewrites a commit and keeps it, such as `rw`, `rf`, `rj`, `ci` or
+`u` on part of a commit, leaves the cursor on that commit.
+What was expanded of the commits a key replaced stays expanded on the
+commits that replace them. To know which, the rebases these keys run end
+with an `exec` line that copies the list git keeps of them; it shows in the
+todo list while such a rebase is stopped, and without it the commits show
+closed.
+The other `r` keys are `rb` and `rB`, which rebase onto a branch
+(|kiln-branches|), and `rr`, `rs`, `ra` and `re`, which finish the operation
+in progress (|kiln-in-progress|).
+
+`rw`		Reword the commit.
+`rm`		Stop at the commit to edit it.
+`rd`		Drop the commits, after asking.
+`rf`		Fold the commit's `fixup!` commits into it, or the
+		selected commits into the oldest. The commit folded into
+		keeps its message (|kiln-history-fold|).
+`rq`		The same with `squash!` commits, joining the messages
+		in a buffer.
+`rj`		Move the commits one step down (older).
+`rk`		Move them one step up (newer).
+`ri`		Rebase interactively from the commit.
+`ru`  `rp`	Rebase interactively the commits missing from the
+		upstream (`ru`, `@{upstream}`) or from the branch it
+		pushes to (`rp`, `@{push}`).
+`rx`		Reset the current branch to the commit.
+`u`  `x`	Take changes out of the commit (|kiln-history-take-out|).
+
+The todo list of `ri`, `ru` and `rp` opens in a buffer (|kiln-messages|).
+It puts each `fixup!` and `squash!` commit after its commit, as
+`--autosquash` does, whatever `rebase.autoSquash` says; edit the list to
+keep them apart.
+
+Folding ~
+                                                           *kiln-history-fold*
+On a commit, `rf` folds in the `fixup!` commits made for it and `rq` the
+`squash!` commits, found as `--autosquash` finds them, wherever they are
+after it. The `fixup!` and `squash!` commits of other commits stay. A commit
+with none is refused. On selected commits, they fold the newer ones into the
+oldest; the commits must be consecutive, and a branch whose tip is one of
+them points at the folded commit afterwards.
+
+Taking changes out ~
+                                                       *kiln-history-take-out*
+On the commits of every view, `u` and `x` take changes out of a commit, picked
+as staging picks them: a file line takes the file, a diff line its hunk, a
+visual selection the selected lines. `u` leaves them in the worktree as
+unstaged changes; `x` throws them away after asking. On a commit line, `u`
+uncommits the commit and `x` drops it, and so does a selection that is every
+change of the commit; `u` takes one commit at a time. Taking every line of a
+file the commit added takes the file. Files that go only as a whole in the
+status view, such as a symlink, go only as a whole here too.
+
+Taking out changes is refused when they cannot come out cleanly: when staged
+changes or changes in the worktree are in the way, or, for part of a commit,
+when a later commit changes the same lines. A later commit that only undid
+the part, and is left empty, is dropped. Taking out a whole commit is a drop,
+as with `rd`: when a later commit depends on it, the rebase stops on the
+conflict and is left to you. `u`, `x` and `rd` refuse to take out every
+commit of the branch, which would leave an empty commit behind.
+
+What the rebases do ~
+                                                        *kiln-history-rebases*
+These rebases do only what was asked: `rebase.autoSquash` does not squash
+other fixup commits on the way. A rebase is refused when the commit, or a
+commit after it, is a merge commit, since merging again loses what only the
+merge commit holds, such as a conflict resolved by hand. A merge commit at
+HEAD is amended with `ci` as any other. `ri`, `ru` and `rp`, which show their
+todo list, leave this to git: as `git rebase -i` in a terminal, they leave
+merge commits out and flatten the history.
+
+With `rebase.updateRefs`, other branches keep their place in the history,
+and `rj` and `rk` move commits across their tips. In
+`c1 - c2 (topic) - c3`, `rj` on c3 moves it into topic and `rk` on c2 moves
+it out. `rj` and `rk` refuse a selection with the tip of a branch inside it,
+other than at its newest commit; `ri` can move commits across a branch tip.
+
+Uncommitted changes are set aside during these rebases (`--autostash`) and put
+back after, unstaged, as git puts them back. When putting them back conflicts,
+git leaves the conflicts in the worktree and keeps the changes in the stash
+too. A rebase that stops is finished with `rr` or plain git, and puts the
+changes back then. When it stopped on a fixup commit such as the one `ci`
+makes, `rr` keeps the message of the commit it folds into and does not open
+it, as when nothing stops.
+
+When a rewrite is refused ~
+                                                        *kiln-history-refused*
+These rewrites run one at a time. While one runs, a rewrite of another
+commit is refused, and so are `rw`, `rq`, `ri` and the keys that make a
+commit to fold later, such as `cf`. Pressing the same key again on the same
+line waits for the view to show the new history, so `rj` pressed several
+times moves a commit several steps.
+
+While a merge, a bisect or another operation is in progress, these rewrites
+are refused; `rx` is not (|kiln-history-reset|). During a rebase, the keys
+that only amend HEAD or take changes out of it still work, since they need no
+rebase: after `rm` stops at a commit, `ci` amends it.
+
+When a hook or anything else keeps the rebase from starting, kiln says why and
+the commit to change is left as it was. A commit kiln made before starting the
+rebase stays at HEAD: the fixup commit of `ci`, or the commit that `u` and `x`
+on part of an older commit make. `ri` squashes it later, or `u` on it takes it
+back.
+
+Resetting ~
+                                                          *kiln-history-reset*
+
+`rx` resets the current branch to the commit, soft, mixed or hard. A hard
+reset asks again when there are uncommitted changes, unless
+|kiln-config-confirm_discard| is off. Like `git reset --hard`, a hard reset
+overwrites files git does not track at paths the commit has. `rx` works
+while an operation is in progress, as `git reset` does.
+
+The way back ~
+                                                       *kiln-history-way-back*
+Every rewrite, reset and amend (`ca`, `ce` and `ci` included) reports the
+previous HEAD, which is the way back git keeps. A rebase that stops reports
+the HEAD from before it started. Rewriting commits a remote branch already has
+does not ask; push the result with `px`.
+
+==============================================================================
+11. OPERATIONS IN PROGRESS                                  *kiln-in-progress*
+
+A rebase, merge, cherry-pick, revert or `git am` that stops, on a conflict
+or at a commit to edit, stays in progress until it is continued or aborted,
+as in git. The status view shows it on the `In progress:` line, after the
+head line, with where it stands, such as the step of a rebase and the commit
+it stopped on, and the keys that finish it. A bisect in progress is shown
+the same way.
+
+`rr`		Continue the operation in progress.
+`rs`		Skip the commit it stopped on. A merge has none.
+`ra`		Abort it, which goes back to where it started.
+`re`		Edit the todo list of the rebase in progress, in a buffer
+		(|kiln-messages|).
+
+They run `git {operation} --continue`, `--skip` or `--abort`, so git refuses
+what it would refuse in a terminal, such as continuing while conflicts are
+left. With nothing in progress they say so. They do not finish a bisect,
+which git does not continue, skip or abort that way: finish it with
+`:Kiln git bisect reset`.
+
+Most keys that rewrite history are refused while an operation is in
+progress (|kiln-history-refused|).
+
+Conflicts ~
+                                                              *kiln-conflicts*
+A command that stops on conflicts names the file, or counts the files, in its
+notification and says what to do. The status view lists them under Unmerged.
+`>` on a file lists the conflicts left in it and `<CR>` opens the file at a
+conflict. Once the markers are removed by hand, `s` marks the file resolved;
+when markers are left, `s` asks first. A file that only one side deleted or
+added is marked after its name, such as `(deleted by them)`, and has no
+markers: `s` keeps the file as it is in the worktree; to take the deletion,
+delete the file, then press `s`. `rr` then continues.
+
+==============================================================================
+12. BRANCHES                                                   *kiln-branches*
+
+The branch keys work in every view. They act on the branch under the cursor in
+the branch view. Elsewhere, a key that takes another branch, such as `oo` or
+`om`, asks for it with |vim.ui.select()|, so a picker plugin that replaces
+that function is used, and a key that changes a branch itself, such as `or` or
+`of`, acts on the current one. The `kind` of the picker is `"kiln.branch"`,
+and `"kiln.remote"` for the remote `pp` asks for, so a picker can show them
+its own way.
+
+`oo`	Switch to a branch, offering the previous one first. Picking a
+	remote branch switches to the local branch tracking it, or creates
+	one. When a local branch of that name exists and does not track it,
+	git refuses; switch to it with `oo` and set its upstream with `ou`.
+`on`	Create a branch and switch to it. It starts at the branch or commit
+	under the cursor, or at HEAD.
+`oc`	Check out the commit under the cursor (detached HEAD).
+`om`	Merge a branch into the current one.
+`or`	Rename a local branch.
+`od`	Delete a branch, after asking (|kiln-branches-delete|).
+`ou`	Pick the upstream of a local branch, or none.
+`of`	Fast-forward a local branch to its upstream without checking it
+	out. A branch that has diverged is left alone. Nothing is fetched.
+`rb`	Rebase the current branch onto a branch, with `--autostash`.
+
+The keys with an uppercase second key do the same whatever is under the
+cursor (|kiln-keys|): `oN` creates a branch at HEAD, `oR`, `oU` and `oF` act
+on the current branch, and `oO`, `oM`, `oD` and `rB` always ask for the
+branch. So on a branch line, `on` starts the new branch at that branch and
+`oN` at HEAD.
+
+On a branch line, the keys that take a commit take its tip: `oc` checks it
+out detached and `rx` resets the current branch to it, so `rx` on
+`origin/main` resets to what the remote has. `pp` and `px` push the local
+branch under the cursor instead of the current one, and refuse a remote
+branch. `cp` does not take a branch: list its commits with `>` and press `cp`
+on them.
+
+Switching stashes nothing: when uncommitted changes are in the way, git
+refuses and says why. When `oo` or `oc` moves a detached HEAD away from a
+commit that no branch, tag or remote branch has, the notification gives its
+hash, so that `:Kiln log {hash}` and `on` can still keep it.
+
+Deleting ~
+                                                        *kiln-branches-delete*
+`od` deletes the branch under the cursor, and `x` in the branch view deletes
+the branches under the cursor or selected, after asking once for all of them
+(|kiln-config-confirm_discard|). Local branches are deleted whether or not
+they are merged, as with `git branch -D`. A remote branch is deleted on its
+remote, always after asking, and only while the remote has the tip last
+fetched: when someone pushed to it since, git refuses, so fetch with `pf` and
+look again. The notification gives the tip of each deleted branch, so
+`:Kiln git branch {name} {hash}` brings a local one back and
+`:Kiln git push {remote} {hash}:refs/heads/{branch}` a remote one. git
+refuses to delete the current branch.
+
+==============================================================================
+13. REMOTES                                                     *kiln-remotes*
+
+The remote keys work in every view. Those that push take the local branch
+under the cursor in the branch view, and the current branch elsewhere.
+
+`pf`	`git fetch --all --prune`
+`pl`	`git pull`; merge or rebase follows your git configuration. When
+	it moves HEAD, the notification gives the previous HEAD, the way
+	back when `pull.rebase` rewrote local commits.
+`pp`	Push the current branch, or in the branch view the local branch
+	under the cursor, and that branch only, even when `push.default`
+	is `matching`. It goes where `git push` would send it if it were
+	checked out, following `branch.<name>.pushRemote`,
+	`remote.pushDefault`, `push.default` and `remote.<name>.push`; when
+	git would refuse, so does kiln. A branch with neither an upstream
+	nor a push remote is pushed to the only remote, or one you pick,
+	and the upstream is set. The upstream is also set for a branch
+	without one whose push remote is the remote it fetches from,
+	since `git push` would fail without one when `push.default`
+	is `simple`.
+`px`	The same with `--force-with-lease`, whose lease covers that branch,
+	after asking. The notification gives the tip it replaced on the
+	remote.
+`pP`  `pX`
+	Push or force push the current branch, whatever is under the
+	cursor.
+
+For credentials, host keys and passphrases, see |kiln-prompts|.
+
+==============================================================================
+14. STASHES                                                       *kiln-stash*
+
+The stash entries are listed under Stashes in the status view. `Zz`, `Zu`,
+`Zw` and `Zs` stash from every view; `Za`, `Zp` and `Zd` act on the entries
+under the cursor or selected.
+
+`Zz`	Stash the tracked changes.
+`Zu`	Stash the tracked changes and the untracked files.
+`Zw`	Stash the tracked changes, keeping the staged ones in the index
+	and the worktree (`git stash --keep-index`). The entry holds the
+	staged changes too, so applying it later applies them again.
+`Zs`	Stash the staged changes only.
+`Za`	Apply the stash entries under the cursor or selected, staging
+	again what was staged (`--index`). When the staged changes do
+	not apply to the index, git refuses; `:Kiln git stash apply`
+	applies them unstaged.
+`Zp`	Pop them, the same way.
+`Zd`	Drop them, after asking.
+
+Away from a stash entry, `Za`, `Zp` and `Zd` change nothing and say so.
+
+With |kiln-config-stash| `ask_message`, kiln asks for a message before
+stashing. Without it, entries are named after the commit they were made on.
+The right edge of the window, outside the text, says how long ago each entry
+was made, to tell them apart.
+
+A selection of entries is handled oldest first, stopping at the first that
+fails. Inside an expanded entry, `Za` applies only the files, hunks or lines
+under the cursor or selected, and changes nothing when they do not apply
+cleanly. An entry made with `Zu` lists only its tracked files: its untracked
+files come back with `Za` or `Zp` on the whole entry. The notification of a
+drop or a pop gives the hash of the entry, so `:Kiln git stash apply {hash}`
+can still bring it back. A pop that conflicts keeps the entry, as git does;
+drop it with `Zd` once the conflicts are resolved.
+
+==============================================================================
+15. MESSAGE BUFFERS                                            *kiln-messages*
+
+git runs with kiln as its editor. When it wants a file edited, such as a
+commit message, the message of `rw`, `rq` or `cr`, or the todo list of `ri`,
+`ru`, `rp`, `re` or a rebase of |:Kiln-git|, the file opens in a buffer of the
+Neovim you work in, in a window of |kiln-config-commit| `kind`. The buffer
+holds what git would show (template, comments, the diff of `cv`), and
+hooks run as usual.
+
+Writing and closing ~
+
+Writing the buffer closes it and hands the file back to git, which commits or
+goes on with the rebase. Closing it without writing aborts, and the message is
+gone, as with git alone. |ZZ| and |:x| write only a modified buffer, so after
+`ca` with the message unchanged they abort; use |:wq| there. Once you have
+edited the message, the buffer is modified like any other: |:q| stops with
+E37, and `:q!` aborts. Do not abort with |:cq|: the buffer is in the Neovim
+you are working in, so |:cq| quits it, with every unsaved change, rather than
+an editor git started. Quitting Neovim right after writing (|:wqa|) waits a
+few seconds for git to finish the commit.
+
+While a message buffer is open, the keys that change the repository are
+refused until it is written or closed: behind the message of `rw`, for
+example, a rebase is halfway done.
+
+Settings of your own ~
+
+kiln maps no key in the buffer. A commit message has the filetype
+`gitcommit`, so keys and settings of your own go in an autocommand: >vim
+	autocmd FileType gitcommit startinsert
+<
+kiln adds nothing to the message. Trailers such as `Signed-off-by`, or a
+prefix taken from the branch name, belong in a commit template or a
+`prepare-commit-msg` hook. To skip the hooks, run
+`:Kiln git commit --no-verify`, which opens the same buffer.
+
+==============================================================================
+16. RUNNING GIT                                                     *kiln-git*
+
+`:Kiln git {args}` runs any git command in the repository of the current
+buffer, such as `:Kiln git rebase -i HEAD~3`; `.` in a view starts it with
+what is under the cursor. Quotes work as in a shell. When git wants a file
+edited (a todo list, a message), it opens in a buffer that is written or
+closed as the commit message is (|kiln-messages|). Questions git would ask
+in a terminal fail instead of waiting (|kiln-prompts|).
+
+What it prints ~
+
+A command that git would send through a pager in a terminal, such as
+`git log`, `git show` or `git diff`, opens what it prints in a buffer of
+filetype `git`, without colors, in a window of |kiln-config-output| `kind`.
+git's own rules decide: `-p` (`--paginate`) before the command opens a
+buffer for any command, `-P` (`--no-pager`) for none, and `pager.<cmd>` in
+your git configuration sets it per command. `git branch`, `git tag` and
+`git config` open one only when they list. The buffer maps no key, and is
+gone once closed. A command that prints nothing says so instead. What other
+commands print goes to a notification and to |:Kiln-output|. >vim
+	:Kiln git show HEAD~2
+	:Kiln git -p status
+<
+Open views refresh when the command finishes. kiln does not read what the
+command prints, so git and its hooks print in your language, as they would in
+a terminal.
+
+Stopping ~
+                                                                   *kiln-stop*
+A command that runs for a while says so once, unless it waits for a buffer you
+have to write. `<C-c>` in a view stops the commands of `:Kiln git` and of the
+keys in its repository. It does not stop staging, applying a stash entry or
+part of a commit, or the reads that draw the views. Buffers git waits for are
+closed unwritten, and git, with the hooks or ssh it started, gets SIGTERM, on
+which git removes its lock files. A rebase stopped this way
+stays in progress, for `rr` or `ra`. When Neovim quits, it waits a few seconds
+for the commands that do not wait for a buffer. A rebase whose message buffer
+was open is left in progress; `ra` aborts it.
+
+Paths ~
+                                                                  *kiln-paths*
+
+git runs at the root of the repository, so paths are relative to the root,
+whatever the current directory, and are completed that way. An argument
+that is `%`, or `%` with modifiers such as `%:h` (|filename-modifiers|), is
+the current file relative to the root; `:p`, `:~` and `:.` give what they
+give in Vim. Elsewhere `%` is left alone, as git uses it in formats, and a
+quoted `'%'` or `\%` is a plain `%`. >vim
+	:Kiln git add %
+	:Kiln git log --format=%s -- %:h
+<
+
+==============================================================================
+17. REPOSITORY AND ENVIRONMENT                               *kiln-repository*
+
+Which repository kiln works on, how its views keep up with it, how it runs
+git, and what git cannot ask.
+
+Which repository ~
+
+kiln works on the repository of the current buffer, or of the current
+directory. In a buffer kiln opened, such as a view or a message buffer, that
+is the repository of that buffer. `GIT_DIR`, `GIT_WORK_TREE` and the other
+variables that tie git to one repository are ignored, even when Neovim
+inherited them from a git hook, so a bare repository with a separate worktree
+cannot be opened.
+
+Keeping up ~
+                                                                *kiln-refresh*
+
+Open views follow changes made outside kiln: the git directory is watched, so
+`git add` or `git commit` in a terminal updates them right away, and writing a
+file of the repository in Neovim refreshes its status. Edits made by other
+programs show up when Neovim regains focus, and `R` refreshes a view for those
+made while Neovim has the focus. A view no window shows is refreshed when it
+is shown again, not in the background. The buffers of files that a git command
+of kiln changes are checked as after a shell command (|:checktime|): with
+'autoread' they show the new content, and a buffer with unsaved changes asks
+what to do.
+
+Your git configuration ~
+
+Settings that change what git does, such as `pull.rebase`, `push.default` or
+hooks, are followed, except in the rebases kiln starts for a key, which do
+only what the key asks for (|kiln-history-rebases|). Settings that change
+the shape of what kiln reads are overridden for the commands whose output
+kiln reads: the views show diffs with 3 lines of context, whatever
+`diff.context` says, and without external diff tools or textconv filters.
+
+kiln reads some of the messages git prints, so it runs git with them in
+English: `LANGUAGE` and `LC_MESSAGES` are set to `C`, and the hooks of those
+commands see the same. The other locale settings, such as the character set,
+are left as they are. `:Kiln git` keeps your language (|kiln-git|).
+
+File names are shown as they are, except a name that holds a control
+character (such as a tab or a newline), a double quote or a backslash, which
+is shown quoted the way git quotes it: `"a\nb"`.
+
+What git cannot ask ~
+                                                                *kiln-prompts*
+git runs without a terminal, so nothing can answer a question it asks there.
+Remotes over HTTPS need a credential helper, and SSH remotes need ssh-agent or
+a key without a passphrase. When a key that talks to a remote fails for lack
+of credentials, the notification says so. ssh cannot ask about an unknown host
+key either: connect once from a shell to accept it. The same goes for signing:
+pinentry-curses cannot ask for the passphrase of a GPG key, so the commit
+fails; a graphical pinentry or a passphrase cached by gpg-agent works.
+
+Commands of |:Kiln-git| that ask their questions in a terminal, such as
+`git add -p`, have no terminal to ask on and end without doing anything:
+run them in |:terminal|, or stage hunks and lines with `s`.
+
+==============================================================================
+18. CONFIGURATION                                                *kiln-config*
+
+Call `require("kiln").setup()` with the options to change; the others keep
+their defaults. Calling it is optional. >lua
+	require("kiln").setup({
+	  kind = "vsplit",
+	  confirm_discard = false,
+	  status = { kind = "replace" },
+	})
+<
+Options, views and actions it does not know, values of the wrong type,
+unknown window kinds and mappings that are not valid are warned about and
+ignored, and |:checkhealth| kiln repeats the warnings. The options are typed
+as `kiln.Config`, so lua-language-server completes them. Each call starts
+again from the defaults: the options of an earlier call are dropped, not
+merged.
+
+General ~
+
+                                                            *kiln-config-kind*
+kind		(default `"split"`)
+	Where views open, and the other buffers whose own `kind` is
+	`false`:
+
+	`tab`		a new tab page
+	`replace`	the current window; closing the view brings the
+			previous buffer back
+	`split`		a horizontal split (the default)
+	`vsplit`	a vertical split
+	`float`		a floating window
+	`previous`	the window worked in before, as with |CTRL-W_p|,
+			when it holds a file or what kiln shows of one.
+			Otherwise the first such window of the tab page,
+			or a new split below when there is none. Views,
+			messages git asks for, help, quickfix, terminals,
+			the preview window, floats, other scratch buffers
+			and windows with 'winfixwidth' or 'winfixbuf',
+			such as a file tree, are passed over. Closing the
+			view brings the previous buffer back
+
+                                                 *kiln-config-confirm_discard*
+confirm_discard	(default `true`)
+	Ask before the keys that throw something away, such as `x`, `rd`
+	and `Zd`. Deleting a remote branch and force pushing ask even when
+	this is `false`. Questions that choose how to act, such as the
+	kind of reset of `rx`, are asked either way. Other keys do not
+	ask; they report the way back git keeps (|kiln-history-way-back|).
+
+Windows ~
+
+                                                     *kiln-config-view_switch*
+view_switch.kind
+		(default `"replace"`)
+	The window in which a key of a view opens another view, such as
+	`gs` or `<CR>` on a commit. Buffers that are not views
+	(|kiln-introduction|) open where `commit.kind` and `output.kind`
+	say. `false` uses the `kind` of the view being opened, such as
+	`log.kind`. When the first view replaced a buffer, closing either
+	view brings that buffer back.
+
+                                                       *kiln-config-open_file*
+open_file.kind	(default `"previous"`)
+	Where files open from a view. With `previous` the view stays, and
+	the next file opens in the same window. From a `float` view, files
+	open relative to the window the view was opened from.
+
+                                                          *kiln-config-window*
+window.float.width
+		(default `0.8`)
+window.float.height
+		(default `0.8`)
+	Fractions of the editor size.
+window.float.border
+		(default unset, which uses 'winborder')
+	Any value of the `border` option of |nvim_open_win()|.
+
+Views ~
+
+                                                          *kiln-config-status*
+status.kind	(default `false`, which uses `kind`)
+status.max_files
+		(default `500`)
+	At most this many files are listed per section; the others are
+	counted.
+
+                                                             *kiln-config-log*
+log.kind	(default `false`, which uses `kind`)
+log.page_size	(default `200`)
+	Commits loaded at a time.
+
+                                                          *kiln-config-branch*
+branch.kind	(default `false`, which uses `kind`)
+
+                                                            *kiln-config-diff*
+diff.kind	(default `false`, which uses `kind`)
+diff.syntax	(default `true`)
+	Color hunks with the treesitter highlights of the language of their
+	file, when a parser is installed. Each hunk is parsed on its own, so
+	code that starts inside a long string or comment may be colored
+	wrongly.
+diff.word_diff	(default `true`)
+	Emphasize the words that changed within a changed line.
+diff.max_highlight_lines
+		(default `500`)
+	Longer hunks are neither syntax highlighted nor word diffed.
+
+Other buffers ~
+
+                                                          *kiln-config-commit*
+commit.kind	(default `"split"`; `false` uses `kind`)
+	The window for the buffers that git asks you to edit: commit messages,
+	todo lists, and those of |:Kiln-git| (|kiln-messages|). From a
+	floating window, `split`, `vsplit` and `previous` open a floating
+	window instead, since a window under the float would be hidden.
+
+                                                          *kiln-config-output*
+output.kind	(default `"split"`; `false` uses `kind`)
+	Where |:Kiln-output| and `go` open, and where |:Kiln-git| shows
+	the output of a command that git would show in a pager
+	(|kiln-git|).
+
+Stashes ~
+
+                                                           *kiln-config-stash*
+stash.ask_message
+		(default `false`)
+	Ask for the message of a stash entry before stashing. An empty
+	message keeps the one git writes; cancelling stashes nothing.
+
+Mappings ~
+
+                                                *kiln-config-default_mappings*
+default_mappings
+		(default `true`)
+	`false` starts from no mappings at all.
+
+                                                        *kiln-config-mappings*
+mappings	(default: per view, see |kiln-keys|)
+	Mappings per view: `status`, `log`, `branch` and `diff`, and
+	`common` for every view at once.
+	See |kiln-mappings|.
+
+==============================================================================
+19. MAPPINGS AND ACTIONS                                       *kiln-mappings*
+
+`mappings` maps keys to actions for each view. A value is the name of a
+built-in action, a function that takes a |kiln-ctx|, `false` to remove a
+default mapping, or a table that also limits the modes (`"n"`, and `"v"`
+or `"x"`, which both mean visual mode) and sets the description shown by
+`g?` and |:map|: >lua
+	require("kiln").setup({
+	  mappings = {
+	    status = {
+	      ["gq"] = false,
+	      ["S"] = { "stage", mode = "n", desc = "Stage" },
+	    },
+	  },
+	})
+<
+`common` sets keys of every view at once, replacing their default keys,
+even a key that one view uses for something else, such as `gs` in the
+status view. Keys given for one view
+replace those of `common`. `false` in `common` removes a key from every
+view. To close every view with `q` instead of `gq`: >lua
+	require("kiln").setup({
+	  mappings = {
+	    common = { ["gq"] = false, ["q"] = "close" },
+	  },
+	})
+<
+Messages name the keys mapped in the view they are given in, or in the
+view a hint is about, and in the status view when they come from outside
+the views. The `In progress:` line names those of the status view. Where no
+key is mapped, they name the `:Kiln git` command that does the same, or else
+the action.
+
+Actions ~
+                                                                *kiln-actions*
+The built-in actions are the functions of `require("kiln.actions")`. Each
+takes a |kiln-ctx|, so a function mapping can call them.
+
+Most actions that run git are named after the git command, with a suffix
+for a variant of it, as a flag would be: `merge`, `rebase` (`git rebase
+{branch}`), `push`, `reset`, and `push_force`, `commit_verbose`,
+`rebase_interactive`, `stash_keep_index`. `rebase_` followed by a command of
+the todo list of an interactive rebase rebases with that command on the
+commits under the cursor: `rebase_reword`, `rebase_edit`, `rebase_drop`,
+`rebase_fixup`, `rebase_squash`, and `rebase_move_down` and `rebase_move_up`,
+which reorder the list. The actions on branches are named `{verb}_branch`:
+`switch_branch`, `create_branch`, `rename_branch`, `delete_branch`. The
+others are named after what they do: `checkout_commit`, `set_upstream`,
+`fast_forward`, `reword_head`, and `instant_fixup` and `instant_squash`,
+which fold the staged changes into a commit. An action does what its key
+does wherever the key works: `unstage` and `discard` also take changes out
+of commits, and `cherry_pick` and `revert` also apply files, hunks and lines.
+
+	`stage`  `unstage`  `discard`
+	`expand`  `collapse`  `toggle`
+	`next_hunk`  `prev_hunk`  `next_file`  `prev_file`
+	`next_section`  `prev_section`  `next_section_end`  `prev_section_end`
+	`next_expand`  `search_counterpart`  `search_counterpart_back`
+	`jump_untracked`  `jump_unstaged`  `jump_staged`  `jump_unpushed`
+	`jump_unpulled`
+	`open`  `open_replace`  `open_split`  `open_vsplit`  `open_tab`
+	`open_float`  `open_previous`
+	`status_view`  `log_view`  `log_view_head`  `branch_view`  `diff_view`
+	`diff_view_to_head`  `output`  `log_search`
+	`refresh`  `close`  `help`
+	`yank_rev`  `yank_rev_head`  `yank_path`  `diff_split`  `git_cmdline`
+	`commit`  `commit_verbose`  `amend`  `amend_no_edit`  `reword_head`
+	`commit_fixup`  `commit_squash`  `instant_fixup`  `instant_squash`
+	`cherry_pick`  `revert`  `revert_no_commit`  `checkout_commit`  `reset`
+	`rebase_interactive`  `rebase_upstream`  `rebase_push`
+	`rebase_edit_todo`  `rebase_reword`  `rebase_edit`
+	`rebase_drop`  `rebase_fixup`  `rebase_squash`
+	`rebase_move_down`  `rebase_move_up`
+	`rebase`  `rebase_pick`  `continue`  `skip`  `abort`
+	`switch_branch`  `create_branch`  `merge`  `rename_branch`
+	`delete_branch`  `set_upstream`  `fast_forward`
+	`switch_branch_pick`  `merge_pick`  `delete_branch_pick`
+	`create_branch_head`  `rename_branch_current`
+	`set_upstream_current`  `fast_forward_current`
+	`fetch`  `pull`  `push`  `push_force`  `push_current`
+	`push_force_current`  `stop`
+	`stash`  `stash_include_untracked`  `stash_keep_index`  `stash_staged`
+	`stash_apply`  `stash_pop`  `stash_drop`
+
+Opening in another window ~
+                                                          *kiln-open-mappings*
+`open` opens what is under the cursor (see `<CR>` in |kiln-keys|): a file in
+a window of |kiln-config-open_file| `kind`, the diff view of a commit or the
+log of a branch in one of |kiln-config-view_switch| `kind`. `open_replace`,
+`open_split`, `open_vsplit`, `open_tab`, `open_float` and `open_previous` open
+it in a window of that kind (see |kiln-config-kind|) and have no default keys.
+To map them in every view: >lua
+	require("kiln").setup({
+	  mappings = {
+	    common = {
+	      ["<C-x>"] = "open_split",
+	      ["<C-v>"] = "open_vsplit",
+	      ["<C-t>"] = "open_tab",
+	    },
+	  },
+	})
+<
+Mapped this way, `<C-v>` no longer starts a blockwise selection in a view.
+Mapping the keys of Vim that open the file under the cursor instead takes
+no key away from Vim: >lua
+	common = {
+	  ["gf"] = "open",
+	  ["<C-w>f"] = "open_split",
+	  ["<C-w>gf"] = "open_tab",
+	}
+<
+To toggle with `<Tab>`, which takes |CTRL-I| from the jump list in most
+terminals: >lua
+	common = { ["<Tab>"] = "toggle" }
+<
+
+The ctx of a function ~
+                                                                    *kiln-ctx*
+A function mapping receives a `ctx` describing what is under the cursor, or
+selected in visual mode:
+
+	`mode`		`"n"` or `"v"`
+	`range`		`{ first, last }`, the lines of the cursor or selection
+	`root`		the root of the repository
+	`view`		the view: `view.name` is `"status"`, `"log"`,
+			`"branch"` or `"diff"`, and `view:refresh()` redraws it
+	`commits`	the commits on those lines, oldest first, each
+			`{ hash, short, subject }`
+	`files`		the files on those lines, each
+			`{ path, old_path, status, source, commit }`
+	`branches`	the branches on those lines, each
+			`{ name, ref, remote, current }`
+
+For a file, `status` is a letter such as `M`, `A`, `D`, `R` or `?`, and
+`old_path` is set for a rename or a copy. `source` tells where the file is
+listed: `"unstaged"`, `"staged"`, `"untracked"` or `"unmerged"` in the status
+view, `"commit"` inside a commit (whose hash is `commit`), `"diff"` in the
+diff view. A line inside a commit counts for both the commit and its file.
+Other fields are internal. A later version may add values to these lists, such
+as a `view.name` for a new view.
+
+A branch has its `name`, such as `main` or `origin/main`, and its full
+`ref`, such as `refs/heads/main`. Give git the `ref`: where a tag has the
+same name as the branch, git takes the name for the tag.
+>lua
+	-- Open the selected commits on the forge.
+	["gx"] = function(ctx)
+	  for _, c in ipairs(ctx.commits) do
+	    vim.system({ "gh", "browse", c.hash }, { cwd = ctx.root })
+	  end
+	end,
+<
+
+==============================================================================
+20. LUA API                                                         *kiln-api*
+
+                                                                *kiln.setup()*
+require("kiln").setup({opts})
+	Set the options. See |kiln-config|.
+
+                                                                 *kiln.open()*
+require("kiln").open({opts})
+	Open a view or another buffer of kiln, as |:Kiln| does. {opts} may
+	have:
+	`view`		what to open, named as the subcommands of |:Kiln|:
+			`"status"` (default), `"log"`, `"branch"`, `"diff"`,
+			`"diffsplit"`, `"commit"` or `"output"`
+	`kind`		the window kind, instead of the configured one;
+			`"diffsplit"` takes none
+	`root`		a directory of the repository; by default the
+			repository of the current buffer, or of the current
+			directory
+	`verbose`	commit: show the diff in the message buffer
+	`range`		diff, required: `"A...B"`, `"A..B"` or `"A"`
+	`revs`		log: the revisions to list, HEAD by default, and
+			options of `git log` such as `--all`
+	`paths`		log: the paths to limit it to, relative to the root
+			or absolute
+	`rev`		diffsplit: the revision to compare the file of the
+			current buffer with, the index by default
+>lua
+	require("kiln").open({ view = "log", revs = { "origin/main" } })
+<
+                                                                  *kiln.git()*
+require("kiln").git({args}, {opts})
+	Run `git {args}` as |:Kiln-git| does. {args} is a list of the
+	arguments after `git`, given to git as they are, without quoting.
+	{opts} may have:
+	`root`		the repository, as for |kiln.open()|
+	`on_exit`	a function called when git exits, with a table of
+			`code`, `stdout` and `stderr`, in place of the
+			notification or the buffer kiln gives
+>lua
+	-- In a custom mapping: push the tags of the repository of the view.
+	["gT"] = function(ctx)
+	  require("kiln").git({ "push", "--tags" }, {
+	    root = ctx.root,
+	    on_exit = function(res)
+	      vim.notify(res.code == 0 and "tags pushed" or res.stderr)
+	    end,
+	  })
+	end,
+<
+Filetypes ~
+                                                              *kiln-filetypes*
+The filetypes of the views are `kilnstatus`, `kilnlog`, `kilnbranch` and
+`kilndiff`, and that of |:Kiln-output| is `kilnoutput`. Find the views and
+the output buffer by them in autocommands and mappings of your own.
+
+==============================================================================
+21. HIGHLIGHTS                                               *kiln-highlights*
+
+The groups below are linked to standard groups by default and can be
+overridden.
+
+	`KilnSection`		section headings
+	`KilnHeaderLabel`	labels of the header lines
+	`KilnRefLocal`		local branches, and the revisions in the headers
+	`KilnRefHead`		the current branch, or HEAD when detached
+	`KilnRefRemote`		remote branches
+	`KilnRefTag`		tags
+	`KilnHash`		commit hashes
+	`KilnFileStatus`	status letters of files
+	`KilnFile`		file names
+	`KilnInfo`		counts, dates and hints
+	`KilnMetaLabel`		labels of commit metadata
+	`KilnHunkHeader`	hunk headers
+	`KilnDiffAdd`		added lines, or their `+` under syntax colors
+	`KilnDiffDelete`	removed lines, or their `-` under syntax colors
+	`KilnDiffContext`	context lines
+	`KilnHelpKey`		keys in the help buffer
+	`KilnOutputCommand`	commands in |:Kiln-output|
+	`KilnOutputError`	errors in |:Kiln-output|
+	`KilnOperation`		the operation in progress
+
+Changed lines and words use `KilnDiffAddLine`, `KilnDiffDeleteLine`,
+`KilnDiffAddWord` and `KilnDiffDeleteWord`. Their default backgrounds are
+blended from the `Added` and `Removed` colors of the colorscheme; without GUI
+colors there, the lines link to `DiffAdd` and `DiffDelete`, and the words to
+`DiffText`.
+
+==============================================================================
+22. OTHER PLUGINS AND SETTINGS                            *kiln-other-plugins*
+
+which-key.nvim ~
+                                                              *kiln-which-key*
+
+which-key.nvim v3 does not show its popup by itself for a prefix that is a
+command of Vim, such as `c` or `d`. Add the prefixes of kiln to its triggers,
+next to the default one: >lua
+	require("which-key").setup({
+	  triggers = {
+	    { "<auto>", mode = "nxso" },
+	    { "c", mode = "n" }, { "r", mode = "n" }, { "o", mode = "n" },
+	    { "p", mode = "n" }, { "Z", mode = "n" }, { "d", mode = "n" },
+	    { "y", mode = "n" },
+	  },
+	})
+<
+Sessions ~
+
+A session does not bring the views back. |:mksession| saves the windows of
+kiln's buffers but not what they show, so kiln closes those windows, and the
+tab pages they leave empty, when the session is loaded. Session plugins that
+load sessions with |:source|, as most do, are covered too.
+
+Tab page names ~
+
+A 'tabline' that names a tab page after its buffer shows the name kiln gives
+a view, which holds the full path of the repository and is internal
+(|kiln-compatibility|). Name the tab page after the filetype instead
+(|kiln-filetypes|), for example: >lua
+	local ft = vim.bo[buf].filetype
+	if ft:find("^kiln") then
+	  return "kiln " .. ft:sub(5)
+	end
+<
+'cmdheight' 0 ~
+
+With 'cmdheight' 0, a notification such as the previous HEAD after a rewrite
+may not be seen unless |ui2| or a notification plugin shows it. With the
+default |vim.notify()| it is kept in |:messages|.
+
+==============================================================================
+23. COMING FROM FUGITIVE                                       *kiln-fugitive*
+
+kiln takes its views and many of its keys from fugitive, and the two can be
+installed together. Its keys follow rules of their own (|kiln-keys|), so
+some keys of fugitive have another key in kiln: >
+	fugitive		kiln
+	X			x
+	-			s and u
+	U			u on the Staged heading
+	cvc			cv
+	cF  cS			ci  cq
+	cW			rw
+	crc			cr
+	crn			the action revert_no_commit
+	coo			oc
+	czz  czw  czs		Zz  Zw  Zs
+	cza  czp		Za  Zp
+	o  gO  O		the actions open_split, open_vsplit, open_tab
+	dd  ds  dh		dv
+	c<Space>		.
+<
+`rf` folds only the `fixup!` commits made for the commit under the cursor
+(|kiln-history-fold|). Branches are under `o`
+(|kiln-branches|) and stashes under `Z` (|kiln-stash|). The actions without
+default keys can be mapped (|kiln-mappings|), but `o` stays the prefix of the
+branch keys: >lua
+	require("kiln").setup({
+	  mappings = {
+	    common = {
+	      ["gO"] = "open_vsplit",
+	      ["O"] = "open_tab",
+	    },
+	  },
+	})
+<
+Several commands of fugitive are done with |:Kiln-git| or
+|:Kiln-diffsplit|: >
+	fugitive		kiln
+	:Git -p {args}		:Kiln git -p {args}
+	:Gwrite			:w, then :Kiln git add %
+	:Gread			:Kiln git restore %
+	:Gread {rev}:%		:Kiln git restore --source={rev} %
+	:Gdiffsplit [{rev}]	:Kiln diffsplit [{rev}]
+	:Gedit {rev}:%		:Kiln diffsplit {rev}, or <CR> on the file in
+				the log
+<
+
+==============================================================================
+24. COMPATIBILITY                                         *kiln-compatibility*
+
+kiln follows semantic versioning (https://semver.org) for its public
+interface, which is exactly this list:
+
+- The |:Kiln| subcommands and their arguments.
+- The options of |kiln.setup()| and |kiln.open()|, and the arguments of
+  |kiln.git()|.
+- The names of the actions (|kiln-actions|).
+- The fields of |kiln-ctx| listed there.
+- The highlight groups (|kiln-highlights|).
+- The filetypes of the views and of |:Kiln-output| (|kiln-filetypes|).
+- The `kind` kiln gives |vim.ui.select()|: `"kiln.branch"` and
+  `"kiln.remote"`.
+- The default mappings (|kiln-keys|). Changing or removing one is a breaking
+  change; mapping a key that had none is not.
+
+Before 1.0, a minor version may change any of it, the default keys and the
+action names included, while kiln finds its shape. Every such change is listed
+in the changelog:
+https://github.com/moriyoshi-kasuga/kiln.nvim/blob/main/CHANGELOG.md
+A renamed or removed option or action is not kept under its old name before
+1.0: |kiln.setup()| warns about the old name as unknown and ignores it.
+From 1.0 on, such a change takes a major version. Raising the minimum Neovim
+or git is a breaking change too.
+
+Where the list has a set of values, such as the `source` of a file in
+|kiln-ctx|, `view.name`, the window kinds or the `kind` of the pickers, a
+minor version may add values. |:Kiln-log| and the `revs` of |kiln.open()|
+refuse the options of `git log` that change what it prints, and a minor
+version may refuse more of them.
+
+Everything else is internal: the modules other than `kiln` and
+`kiln.actions`, the fields of `ctx` that start with an underscore, and the
+names and variables of kiln's buffers. Find the buffers by their filetypes
+(|kiln-filetypes|).
+
+kiln provides no `User` autocommands. Adding them would be a compatible
+change.
+
+ vim:tw=78:ts=8:noet:ft=help:norl:

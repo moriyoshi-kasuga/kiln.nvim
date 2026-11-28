@@ -1,0 +1,308 @@
+local h = require("helpers")
+
+local function capture()
+  local msgs = {}
+  local orig = vim.notify
+  vim.notify = function(m)
+    table.insert(msgs, m)
+  end
+  return msgs, function()
+    vim.notify = orig
+  end
+end
+
+---Put the cursor on the first line matching the vim regex `pat`, once there is one.
+local function at(pat)
+  local l
+  h.wait(function()
+    l = vim.fn.match(h.lines(), pat) + 1
+    return l > 0
+  end, pat)
+  vim.api.nvim_win_set_cursor(0, { l, 0 })
+  return l
+end
+
+local function open(dir, opts)
+  vim.cmd.cd(dir)
+  vim.cmd("enew")
+  require("kiln").open(vim.tbl_extend("force", { kind = "replace" }, opts))
+end
+
+return {
+  {
+    "gd on the root commit shows what it added",
+    function()
+      local dir = h.repo(
+        "echo a > a && git add a && git commit -qm root && echo b > b && git add b && git commit -qm second"
+      )
+      open(dir, { view = "log" })
+      at(" root$")
+      vim.cmd("normal gd")
+      at("^A a ")
+      local text = table.concat(h.lines(), "\n")
+      assert(not text:find("fatal", 1, true), text)
+      assert(not text:find("\nA b "), text)
+      assert(text:find(" root\n") or text:find(" root$"), text)
+    end,
+  },
+  {
+    "parses ranges",
+    function()
+      local p = require("kiln.views.diff").parse_range
+      h.eq({ left = "main", right = "HEAD", merge_base = true }, p("main...HEAD"))
+      h.eq({ left = "a", right = "b", merge_base = false }, p("a..b"))
+      h.eq({ left = "main", right = "HEAD", merge_base = true }, p("main"))
+      h.eq({ left = "HEAD", right = "x", merge_base = true }, p("...x"))
+    end,
+  },
+  {
+    "a range that starts with - is refused, not given to git as an option",
+    function()
+      local dir = h.repo("git commit -q --allow-empty -m c")
+      local out = vim.fn.tempname()
+      local msgs = {}
+      local orig = vim.notify
+      vim.notify = function(m)
+        table.insert(msgs, m)
+      end
+      local ok, err = pcall(open, dir, { view = "diff", range = "--output=" .. out })
+      vim.notify = orig
+      assert(ok, err)
+      h.eq({ "kiln: a range cannot start with -: --output=" .. out }, msgs)
+      vim.wait(200)
+      h.eq(nil, vim.uv.fs_stat(out))
+    end,
+  },
+  {
+    "shows the commits and files of a range and opens files at the diff line",
+    function()
+      local dir = h.repo(
+        "printf '1\\n2\\n3\\n' > f && echo o > old && git add f old && git commit -qm base"
+          .. " && git checkout -qb topic && printf '1\\n2\\nthree\\n' > f && git mv old new"
+          .. " && git commit -qam t1 && git checkout -q main && echo m > m && git add m"
+          .. " && git commit -qm m1"
+      )
+      vim.cmd.cd(dir)
+      vim.cmd("enew")
+      require("kiln").open({ view = "branch", kind = "replace" })
+      local l
+      h.wait(function()
+        l = vim.fn.match(h.lines(), "^  topic ") + 1
+        return l > 0
+      end, "branch view")
+      vim.api.nvim_win_set_cursor(0, { l, 0 })
+      vim.cmd("normal gd")
+      h.wait(function()
+        return vim.tbl_contains(h.lines(), "Files (2)")
+      end, "diff view")
+      local lines = h.lines()
+      assert(lines[1]:find("^Diff: HEAD%.%.%.topic  %(base %x+%)$"), lines[1])
+      h.eq("Commits (1)", lines[3])
+      assert(lines[4]:find(" t1$"), lines[4])
+      -- m1 is only on main, so m is not part of the range.
+      -- Files tell how many lines they add and remove; a pure rename none.
+      assert(lines[7]:find("^M f +%+1 %-1$"), lines[7])
+      h.eq("R new (from old)", lines[8])
+      vim.api.nvim_win_set_cursor(0, { 7, 0 })
+      vim.cmd("normal >")
+      lines = h.lines()
+      h.eq("  -3", lines[11])
+      h.eq("  +three", lines[12])
+      vim.cmd("normal ]/")
+      h.eq(13, vim.fn.line("."))
+      -- <CR> on +three opens topic's f at line 3.
+      vim.api.nvim_win_set_cursor(0, { 12, 0 })
+      vim.api.nvim_feedkeys(vim.keycode("<CR>"), "mx", false)
+      h.wait(function()
+        return vim.api.nvim_buf_get_name(0):find("kiln://show/topic:f", 1, true) ~= nil
+      end, "file opened")
+      h.eq(3, vim.fn.line("."))
+      h.eq("three", vim.fn.getline("."))
+    end,
+  },
+  {
+    "the files of a range are shown quoted as git quotes them",
+    function()
+      local dir = h.repo(
+        "git commit -q --allow-empty -m c1 && seq 1 3 > \"$(printf 'a\\nb')\""
+          .. " && git add -A && git commit -qm c2"
+      )
+      vim.cmd.cd(dir)
+      vim.cmd("enew")
+      vim.cmd("Kiln diff HEAD~..HEAD kind=replace")
+      h.wait(function()
+        return vim.tbl_contains(h.lines(), "Files (1)")
+      end, "diff")
+      local l = vim.fn.match(h.lines(), '^A "a\\\\nb"  +3') + 1
+      assert(l > 0, table.concat(h.lines(), "\n"))
+      vim.api.nvim_win_set_cursor(0, { l, 0 })
+      vim.cmd("normal >")
+      h.wait(function()
+        return vim.tbl_contains(h.lines(), "  +3")
+      end, "file diff")
+    end,
+  },
+  {
+    ":Kiln diff takes a two-dot range and reports bad ones",
+    function()
+      local dir =
+        h.repo("git commit -q --allow-empty -m c1 && echo x > f && git add f && git commit -qm c2")
+      vim.cmd.cd(dir)
+      vim.cmd("enew")
+      vim.cmd("Kiln diff HEAD~..HEAD kind=replace")
+      h.wait(function()
+        return vim.tbl_contains(h.lines(), "Files (1)")
+      end, "diff")
+      h.eq("Diff: HEAD~..HEAD", h.lines()[1])
+      vim.cmd("Kiln diff nope...HEAD kind=replace")
+      h.wait(function()
+        return (h.lines()[3] or ""):find("nope") ~= nil
+      end, "error")
+    end,
+  },
+  {
+    "gd opens the commit or the selected commits, gD from them to HEAD",
+    function()
+      local dir = h.repo(
+        "for i in 1 2 3; do echo $i > f$i; git add f$i; git commit -qm c$i; done"
+          .. " && git remote add origin /nonexistent"
+          .. " && git update-ref refs/remotes/origin/main HEAD~2 && git branch -q -u origin/main"
+      )
+      local short = function(rev)
+        return vim.trim(h.sh(dir, "git rev-parse --short " .. rev))
+      end
+      local function expect(want)
+        h.wait(function()
+          return h.lines()[1] == want
+        end, want)
+      end
+      open(dir, { view = "log" })
+      at(" c3$")
+      vim.cmd("normal Vjgd")
+      at("^Diff: ")
+      h.eq("Diff: " .. short("HEAD~") .. "^.." .. short("HEAD"), h.lines()[1])
+      h.eq("Files (2)", h.lines()[vim.fn.match(h.lines(), "^Files") + 1])
+      -- One commit is that commit alone.
+      open(dir, { view = "log" })
+      at(" c2$")
+      vim.cmd("normal gd")
+      expect("Diff: " .. short("HEAD~") .. "^.." .. short("HEAD~"))
+      -- gD goes from the commit, included, to HEAD.
+      open(dir, { view = "log" })
+      at(" c2$")
+      vim.cmd("normal gD")
+      expect("Diff: " .. short("HEAD~") .. "^..HEAD")
+      -- Away from a commit, gd and gD have nothing to start from.
+      for _, key in ipairs({ "gd", "gD" }) do
+        open(dir, { view = "status" })
+        at("^Unpushed")
+        local msgs, restore = capture()
+        vim.cmd("normal " .. key)
+        restore()
+        assert(msgs[1] and msgs[1]:find("no commit under the cursor"), key)
+      end
+    end,
+  },
+  {
+    "the Files heading expands and collapses every file and Commits folds",
+    function()
+      local dir = h.repo(
+        "git commit -q --allow-empty -m c0 && echo a > a && echo b > b && git add a b"
+          .. " && git commit -qm c1"
+      )
+      open(dir, { view = "diff", range = "HEAD~..HEAD" })
+      at("^Files (2)$")
+      vim.cmd("normal >")
+      at("^  +a$")
+      at("^  +b$")
+      at("^Files (2)$")
+      vim.cmd("normal <")
+      h.wait(function()
+        return vim.fn.match(h.lines(), "^  +") < 0
+      end, "collapsed")
+      at("^Commits (1)$")
+      vim.cmd("normal <")
+      h.wait(function()
+        return vim.fn.match(h.lines(), " c1$") < 0
+      end, "commits folded")
+      vim.cmd("normal >")
+      at(" c1$")
+    end,
+  },
+  {
+    "cp and cr apply parts of the range to the worktree, or their reverse",
+    function()
+      local dir = h.repo(
+        "seq 1 20 > f && git add f && git commit -qm base && git checkout -qb topic"
+          .. " && perl -pi -e 's/^2$/two/; s/^18$/eighteen/' f && echo n > n && git add n"
+          .. " && git commit -qam t1 && git checkout -q main"
+      )
+      open(dir, { view = "diff", range = "main...topic" })
+      at("^M f ")
+      vim.cmd("normal >")
+      at("^  +two$")
+      local msgs, restore = capture()
+      local ok, err = pcall(function()
+        vim.cmd("normal cp")
+        h.wait(function()
+          return table.concat(msgs, "\n"):find("applied f of main%.%.%.topic to the worktree")
+            ~= nil
+        end, "applied")
+        h.eq("-2\n+two\n", h.sh(dir, "git diff -U0 | grep '^[-+][^-+]' || true"))
+        -- A file line takes the whole file, also a new one.
+        at("^A n ")
+        vim.cmd("normal cp")
+        h.settle()
+        h.eq("n\n", h.sh(dir, "cat n"), "n applied")
+        -- cr takes it back out.
+        vim.cmd("normal cr")
+        h.settle()
+        h.eq("gone\n", h.sh(dir, "test -e n || echo gone"), "n reverted")
+      end)
+      restore()
+      assert(ok, tostring(err) .. "\n" .. table.concat(msgs, "\n"))
+      h.eq("main\n", h.sh(dir, "git branch --show-current"))
+    end,
+  },
+  {
+    "<CR> on a diff line of HEAD goes to where the line is in the worktree",
+    function()
+      local dir = h.repo(
+        "seq 1 10 > f && git add f && git commit -qm base && perl -pi -e 's/^8$/eight/' f"
+          .. " && git commit -qam c1 && perl -pi -e 'print \"new0\\n\" if $. == 1' f && perl -pi -e 's/^3$/x/' f"
+      )
+      open(dir, { view = "diff", range = "HEAD~..HEAD" })
+      at("^M f ")
+      vim.cmd("normal >")
+      at("^  +eight$")
+      vim.cmd("normal \r")
+      h.wait(function()
+        return vim.api.nvim_buf_get_name(0) == vim.fs.joinpath(dir, "f")
+      end, "file opened")
+      h.eq(9, vim.fn.line("."))
+      h.eq("eight", vim.fn.getline("."))
+    end,
+  },
+  {
+    "u and x take commits out in the diff view, and point to cr on its files",
+    function()
+      local dir =
+        h.repo("echo a > f && git add f && git commit -qm c1 && echo b >> f && git commit -qam c2")
+      open(dir, { view = "diff", range = "HEAD~..HEAD" })
+      at("^M f ")
+      local msgs, restore = capture()
+      vim.cmd("normal x")
+      restore()
+      assert(msgs[1]:find("cr reverts changes of the range"), msgs[1])
+      at(" c2$")
+      msgs, restore = capture()
+      vim.cmd("normal u")
+      h.wait(function()
+        return #msgs > 0
+      end, "taken out")
+      restore()
+      h.eq("c1\n", h.sh(dir, "git log -1 --format=%s"))
+      h.eq(" M f\n", h.sh(dir, "git status --porcelain"))
+    end,
+  },
+}

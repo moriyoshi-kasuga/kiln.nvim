@@ -1,0 +1,105 @@
+# Tools are scoped to tasks instead of [tools] so that entering this directory
+# does not replace the Neovim on PATH (for example one managed by Nix).
+[vars]
+neovim = "0.12.6"
+stylua = "2.6.0"
+lua_ls = "3.19.2"
+
+[tasks.dev]
+tools = { neovim = "{{vars.neovim}}" }
+description = "Open a throwaway Neovim with kiln loaded, inside the sandbox repository (or the given repository)"
+usage = 'arg "[repo]" help="Repository to open instead of the sandbox"'
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+repo="${usage_repo:-}"
+if [ -z "$repo" ]; then
+  repo="$MISE_PROJECT_ROOT/.tmp/sandbox"
+  [ -d "$repo/.git" ] || "$MISE_PROJECT_ROOT/dev/sandbox.sh" "$repo"
+fi
+cd "$repo"
+exec nvim --clean -u "$MISE_PROJECT_ROOT/dev/init.lua"
+'''
+
+[tasks.sandbox]
+description = "Recreate the sandbox repository used by the dev task"
+run = '"$MISE_PROJECT_ROOT/dev/sandbox.sh" "$MISE_PROJECT_ROOT/.tmp/sandbox"'
+
+[tasks.demo]
+tools = { neovim = "{{vars.neovim}}" }
+description = "Record the GIFs of demo/*.tape into .tmp/demo, each in a fresh sandbox repository"
+usage = 'arg "[tape]..." help="Tapes to record instead of all of demo/*.tape: a name such as log, or a path"'
+# vhs drives a headless Chromium, which mise cannot provide, so it comes from
+# the system: nixpkgs#vhs and Homebrew's vhs bring Chromium, ttyd and ffmpeg.
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+if ! command -v vhs >/dev/null; then
+  echo "vhs is not on PATH; try: nix shell nixpkgs#vhs, or brew install vhs" >&2
+  exit 1
+fi
+root="$MISE_PROJECT_ROOT"
+out="$root/.tmp/demo"
+mkdir -p "$out"
+if [ -n "${usage_tape:-}" ]; then
+  eval "tapes=($usage_tape)"
+  for i in "${!tapes[@]}"; do
+    case "${tapes[$i]}" in
+      */* | *.tape) ;;
+      *) tapes[$i]="$root/demo/${tapes[$i]}.tape" ;;
+    esac
+  done
+else
+  tapes=("$root"/demo/*.tape)
+fi
+# The views show the path of the repository, so the sandbox lives under a
+# short path in /tmp instead of inside this repository. A template is given
+# so that macOS does not pick its long $TMPDIR.
+tmp="$(mktemp -d /tmp/kiln.XXXXXX)"
+trap 'rm -rf "$tmp"' EXIT
+export KILN_ROOT="$root"
+export KILN_DEMO_REPO="$tmp/sandbox"
+for tape in "${tapes[@]}"; do
+  "$root/dev/sandbox.sh" "$KILN_DEMO_REPO" >/dev/null
+  name="$(basename "$tape" .tape)"
+  vhs --quiet --output "$out/$name.gif" "$tape"
+  echo "$out/$name.gif"
+done
+'''
+
+[tasks.test]
+tools = { neovim = "{{vars.neovim}}" }
+description = "Run the test suite in headless Neovim"
+run = "nvim --headless --clean -l tests/run.lua"
+
+[tasks.fmt]
+tools = { stylua = "{{vars.stylua}}" }
+description = "Format Lua sources"
+run = "stylua lua plugin tests dev bin"
+
+[tasks."fmt:check"]
+tools = { stylua = "{{vars.stylua}}" }
+description = "Check formatting of Lua sources"
+run = "stylua --check lua plugin tests dev bin"
+
+[tasks.typecheck]
+tools = { neovim = "{{vars.neovim}}", lua-language-server = "{{vars.lua_ls}}" }
+description = "Check the LuaCATS annotations with lua-language-server"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$MISE_PROJECT_ROOT"
+# .luarc.json reads the Neovim API types from $VIMRUNTIME.
+VIMRUNTIME="$(nvim --clean --headless --cmd 'echo $VIMRUNTIME' +q 2>&1 | tr -d '\r\n')"
+export VIMRUNTIME
+out="$(mktemp -d)"
+# Exits with 1 when it finds problems, which it writes to check.json.
+if ! lua-language-server --check . --checklevel=Warning --configpath "$PWD/.luarc.json" \
+  --logpath "$out" --check_out_path "$out/check.json" >/dev/null; then
+  if [ -s "$out/check.json" ]; then
+    nvim --clean --headless -l dev/print_check.lua "$out/check.json"
+  fi
+  exit 1
+fi
+echo "no problems found"
+'''

@@ -1,0 +1,94 @@
+# The matrix follows the support policy in docs/adr/0006-support-policy.md.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run of the previous one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The minimum git kiln supports, built from source where it is tested.
+  MIN_GIT: 2.49.0
+
+jobs:
+  test:
+    name: test (${{ matrix.os }}, nvim ${{ matrix.nvim }}, git ${{ matrix.git }})
+    runs-on: ${{ matrix.os }}
+    # Nightly may break at any time; its failures do not block a release.
+    continue-on-error: ${{ matrix.nvim == 'nightly' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        # When stable is newer than the minimum Neovim, add the minimum here
+        # (for example v0.12.6).
+        nvim: [stable, nightly]
+        git: [latest]
+        include:
+          - os: ubuntu-latest
+            nvim: stable
+            git: minimum
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: ${{ matrix.nvim }}
+
+      - name: Install the latest git
+        if: matrix.git == 'latest' && runner.os == 'Linux'
+        run: |
+          sudo add-apt-repository -y ppa:git-core/ppa
+          sudo apt-get update -q
+          sudo apt-get install -y -q git
+      - name: Install the latest git
+        if: matrix.git == 'latest' && runner.os == 'macOS'
+        run: brew install git || brew upgrade git
+
+      - name: Cache the minimum git
+        if: matrix.git == 'minimum'
+        id: cache-git
+        uses: actions/cache@v6
+        with:
+          path: ~/git-min
+          key: git-${{ env.MIN_GIT }}-${{ runner.os }}-${{ runner.arch }}
+      - name: Build the minimum git
+        if: matrix.git == 'minimum' && steps.cache-git.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libcurl4-openssl-dev libexpat1-dev zlib1g-dev
+          curl -fsSL "https://mirrors.edge.kernel.org/pub/software/scm/git/git-$MIN_GIT.tar.xz" | tar xJ
+          make -C "git-$MIN_GIT" -j"$(nproc)" prefix="$HOME/git-min" \
+            NO_GETTEXT=1 NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 install
+      - name: Use the minimum git
+        if: matrix.git == 'minimum'
+        run: echo "$HOME/git-min/bin" >> "$GITHUB_PATH"
+
+      - name: Versions
+        run: |
+          nvim --version | head -n 1
+          git --version
+
+      - name: Test
+        run: nvim --headless --clean -l tests/run.lua
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install: false
+      - name: Format
+        run: mise run fmt:check
+      - name: Type check
+        run: mise run typecheck

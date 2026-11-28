@@ -1,0 +1,30 @@
+|Log: --all
+    0-5 KilnHeaderLabel
+    5-10 KilnRefLocal
+|
+|1bcbad8 (feature) Add the feature
+    0-7 KilnHash
+    9-16 KilnRefLocal
+|bd3c26d (HEAD -> main) Extend the lines
+    0-7 KilnHash
+    9-21 KilnRefHead
+|  Author:  t <t@example.invalid>  2024-01-02 12:00
+    0-11 KilnMetaLabel
+|
+|  M lines.txt
+    2-3 KilnFileStatus
+    4-13 KilnFile
+|    @@ -10,3 +10,4 @@
+    4-21 KilnHunkHeader
+|     10
+    4-7 KilnDiffContext
+|     11
+    4-7 KilnDiffContext
+|     12
+    4-7 KilnDiffContext
+|    +13
+    4-7 KilnDiffAdd
+|39475b2 (tag: v1, origin/main) Add the files
+    0-7 KilnHash
+    18-29 KilnRefRemote
+    9-16 KilnRefTag

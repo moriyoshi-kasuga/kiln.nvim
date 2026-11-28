@@ -1,0 +1,24 @@
+|Diff: main...feature  (base bd3c26d)
+    0-6 KilnHeaderLabel
+    20-28 KilnInfo
+    28-35 KilnHash
+    35-36 KilnInfo
+    6-20 KilnRefLocal
+|
+|Commits (1)
+    0-11 KilnSection
+|1bcbad8 (feature) Add the feature
+    0-7 KilnHash
+    9-16 KilnRefLocal
+|
+|Files (1)
+    0-9 KilnSection
+|A feature.txt  +1 -0
+    0-1 KilnFileStatus
+    15-17 KilnDiffAdd
+    18-20 KilnDiffDelete
+    2-13 KilnFile
+|  @@ -0,0 +1 @@
+    2-15 KilnHunkHeader
+|  +f
+    2-4 KilnDiffAdd

@@ -1,0 +1,25 @@
+|Head: main
+    0-6 KilnHeaderLabel
+    6-10 KilnRefHead
+|
+|Local (2)
+    0-9 KilnSection
+|* main     origin/main [ahead 1]  bd3c26d Extend the lines
+    0-2 KilnRefHead
+    11-32 KilnInfo
+    2-6 KilnRefHead
+    34-41 KilnHash
+|  feature                         1bcbad8 Add the feature
+    2-9 KilnRefLocal
+    34-41 KilnHash
+|    Only in feature (1)
+    4-23 KilnHeaderLabel
+|      1bcbad8 (feature) Add the feature
+    15-22 KilnRefLocal
+    6-13 KilnHash
+|
+|Remote origin (1)
+    0-17 KilnSection
+|  origin/main  39475b2 Add the files
+    15-22 KilnHash
+    2-13 KilnRefRemote

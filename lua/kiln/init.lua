@@ -1,0 +1,193 @@
+local config = require("kiln.config")
+
+local M = {}
+
+local did_setup = false
+
+---@param opts? kiln.Config see :help kiln-config
+function M.setup(opts)
+  config.setup(opts)
+  require("kiln.ui").setup_highlights()
+  did_setup = true
+end
+
+---Refuse to start with a git older than kiln supports.
+---@return boolean ok
+local function check_git()
+  local err = require("kiln.git").check_version()
+  if err then
+    vim.notify("kiln: " .. err, vim.log.levels.ERROR)
+    return false
+  end
+  return true
+end
+
+---@class kiln.OpenOpts
+---@field view? "status"|"log"|"branch"|"diff"|"diffsplit"|"commit"|"output"
+---@field kind? kiln.Kind
+---@field verbose? boolean commit only
+---@field root? string repository root; detected from the current buffer when omitted
+---@field range? string diff only: "A...B", "A..B" or "A" (A...HEAD)
+---@field revs? string[] log only: the revisions to list (HEAD when omitted), and options
+---  of git log such as --all
+---@field paths? string[] log only: the paths to limit it to, relative to the root or absolute
+---@field rev? string diffsplit only: the revision to compare the file with (the index when
+---  omitted)
+
+---The path `p`, absolute or relative to `root`, made relative to `root`: "."
+---for the root itself, and still absolute when it is outside.
+---@param root string
+---@param p string
+---@return string
+local function relative(root, p)
+  -- The root has symlinks resolved, so resolve them in the directories of the
+  -- path too, but not in its last part: a tracked symlink is a file of its
+  -- own, with a history of its own.
+  p = vim.fs.normalize(p)
+  if vim.startswith(p, "/") then
+    local dir = vim.uv.fs_realpath(vim.fs.dirname(p))
+    if vim.uv.fs_realpath(p) == root then
+      p = root
+    elseif dir then
+      p = dir .. "/" .. vim.fs.basename(p)
+    end
+  end
+  if vim.startswith(p, root .. "/") then
+    p = p:sub(#root + 2)
+  elseif p == root then
+    p = "."
+  end
+  return (p:gsub("/$", ""))
+end
+
+---@param opts? kiln.OpenOpts
+function M.open(opts)
+  M._open(opts)
+end
+
+---Internal: `open`, from the view `from` that is switching to this one (the
+---status, log, branch and diff actions).
+---@param opts? kiln.OpenOpts
+---@param from? kiln.View
+function M._open(opts, from)
+  if not did_setup then
+    M.setup()
+  end
+  opts = opts or {}
+  local view = opts.view or "status"
+  if opts.kind and not vim.list_contains(config.KINDS, opts.kind) then
+    vim.notify("kiln: unknown kind " .. opts.kind, vim.log.levels.ERROR)
+    return
+  end
+  if not check_git() then
+    return
+  end
+  local repo_mod = require("kiln.repo")
+  local root, err = repo_mod.resolve(opts.root)
+  if not root then
+    vim.notify("kiln: " .. err, vim.log.levels.ERROR)
+    return
+  end
+  local repo = repo_mod.get(root)
+
+  if view == "output" then
+    require("kiln.output").open(root, opts.kind or config.kind_for("output"))
+    return
+  end
+  if view == "commit" then
+    require("kiln.commit").open(repo, { verbose = opts.verbose, kind = opts.kind })
+    return
+  end
+  if view == "diffsplit" then
+    if opts.kind then
+      vim.notify("kiln: diffsplit opens a tab page and takes no kind", vim.log.levels.ERROR)
+      return
+    end
+    -- git would read it as an option.
+    if opts.rev and vim.startswith(opts.rev, "-") then
+      vim.notify("kiln: a revision cannot start with -: " .. opts.rev, vim.log.levels.ERROR)
+      return
+    end
+    local name = vim.api.nvim_buf_get_name(0)
+    local path = vim.bo.buftype == "" and name ~= "" and relative(root, name)
+    if not path or path == "." or vim.startswith(path, "/") then
+      vim.notify("kiln: diffsplit needs a file of the repository", vim.log.levels.ERROR)
+      return
+    end
+    require("kiln.diffsplit").open_file(repo, path, opts.rev)
+    return
+  end
+  if view == "diff" and not opts.range then
+    vim.notify("kiln: diff needs a range, e.g. :Kiln diff main...HEAD", vim.log.levels.ERROR)
+    return
+  end
+  -- git would read it as an option, such as --output= that writes a file.
+  if view == "diff" and vim.startswith(opts.range, "-") then
+    vim.notify("kiln: a range cannot start with -: " .. opts.range, vim.log.levels.ERROR)
+    return
+  end
+  local unsupported = view == "log" and require("kiln.views.log").unsupported(opts.revs or {})
+  if unsupported then
+    vim.notify(
+      ("kiln: the log view does not take %s, which changes what git log prints"):format(unsupported),
+      vim.log.levels.ERROR
+    )
+    return
+  end
+  if not vim.list_contains({ "status", "log", "branch", "diff" }, view) then
+    vim.notify("kiln: unknown view " .. view, vim.log.levels.ERROR)
+    return
+  end
+  local v = repo.views[view]
+  if not v or not v:valid() then
+    v = require("kiln.views." .. view).new(repo)
+    repo.views[view] = v
+  end
+  if view == "diff" then
+    v:set_range(require("kiln.views.diff").parse_range(opts.range))
+  end
+  if view == "log" then
+    local paths = {}
+    for _, p in ipairs(opts.paths or {}) do
+      -- Absolute paths are made relative to the root, where git runs.
+      table.insert(paths, relative(root, p))
+    end
+    v:set_args({ revs = opts.revs, paths = paths })
+  end
+  v:show(opts.kind, from)
+  require("kiln.watch").ensure(repo)
+  v:refresh()
+end
+
+---Run `git {args}` with kiln as its editor, as `:Kiln git` does.
+---@param args string[] the arguments after `git`, unquoted
+---@param opts? { root?: string, on_exit?: fun(res: kiln.GitResult) } `root` is the
+---  repository, by default the one of the current buffer or of the current directory;
+---  `on_exit` is called when git exits, in place of the notification
+function M.git(args, opts)
+  opts = opts or {}
+  if not did_setup then
+    M.setup()
+  end
+  if not check_git() then
+    return
+  end
+  local gitcmd = require("kiln.gitcmd")
+  local repo_mod = require("kiln.repo")
+  local root, err = repo_mod.resolve(opts.root)
+  if not root then
+    vim.notify("kiln: " .. err, vim.log.levels.ERROR)
+    return
+  end
+  local on_exit = opts.on_exit
+  gitcmd.run(repo_mod.get(root), args, {
+    user_language = true,
+    pager = on_exit == nil,
+    -- Only the result: what else gitcmd passes is internal.
+    on_exit = on_exit and function(res)
+      on_exit(res)
+    end,
+  })
+end
+
+return M

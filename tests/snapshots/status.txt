@@ -1,0 +1,106 @@
+|Head: main bd3c26d Extend the lines
+    0-6 KilnHeaderLabel
+    11-18 KilnHash
+    6-10 KilnRefLocal
+|Upstream: origin/main (ahead 1, behind 0)
+    0-10 KilnHeaderLabel
+    10-21 KilnRefLocal
+    21-41 KilnInfo
+|
+|Untracked (1)
+    0-13 KilnSection
+|? untracked.txt
+    0-1 KilnFileStatus
+    2-15 KilnFile
+|
+|Unstaged (2)
+    0-12 KilnSection
+|M dir/ファイル name.txt
+    0-1 KilnFileStatus
+    2-27 KilnFile
+|  @@ -1 +1 @@
+    2-13 KilnHunkHeader
+|  -old
+    2-6 KilnDiffDelete
+|  +new
+    2-6 KilnDiffAdd
+|M lines.txt
+    0-1 KilnFileStatus
+    2-11 KilnFile
+|  @@ -1,13 +1,13 @@
+    2-19 KilnHunkHeader
+|   1
+    2-4 KilnDiffContext
+|   2
+    2-4 KilnDiffContext
+|  -3
+    2-4 KilnDiffDelete
+|  +three
+    2-8 KilnDiffAdd
+|   4
+    2-4 KilnDiffContext
+|   5
+    2-4 KilnDiffContext
+|   6
+    2-4 KilnDiffContext
+|   7
+    2-4 KilnDiffContext
+|   8
+    2-4 KilnDiffContext
+|   9
+    2-4 KilnDiffContext
+|  -10
+    2-5 KilnDiffDelete
+|  +ten
+    2-6 KilnDiffAdd
+|   11
+    2-5 KilnDiffContext
+|   12
+    2-5 KilnDiffContext
+|   13
+    2-5 KilnDiffContext
+|
+|Staged (2)
+    0-10 KilnSection
+|R renamed-to.txt (from renamed-from.txt)
+    0-1 KilnFileStatus
+    2-40 KilnFile
+|  (no content changes)
+    2-22 KilnInfo
+|M tail.txt
+    0-1 KilnFileStatus
+    2-10 KilnFile
+|  @@ -1 +1 @@
+    2-13 KilnHunkHeader
+|  -no newline
+    2-13 KilnDiffDelete
+|  \ No newline at end of file
+    2-29 KilnDiffContext
+|  +no newline, changed
+    13-22 KilnDiffAddWord
+    2-22 KilnDiffAdd
+|  \ No newline at end of file
+    2-29 KilnDiffContext
+|
+|Unpushed to origin/main (1)
+    0-27 KilnSection
+|bd3c26d (HEAD -> main) Extend the lines
+    0-7 KilnHash
+    9-21 KilnRefHead
+|  Author:  t <t@example.invalid>  2024-01-02 12:00
+    0-11 KilnMetaLabel
+|
+|  M lines.txt
+    2-3 KilnFileStatus
+    4-13 KilnFile
+|
+|Stashes (1)
+    0-11 KilnSection
+|stash@{0} On main: wip
+    0-9 KilnHash
+|  Author:  t <t@example.invalid>  2024-01-09 12:00
+    0-11 KilnMetaLabel
+|
+|  M renamed-from.txt
+    2-3 KilnFileStatus
+    4-20 KilnFile

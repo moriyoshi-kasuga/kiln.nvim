@@ -1,0 +1,579 @@
+-- Keys shared by every view: section jumps, copying paths, and dv, with
+-- :Kiln diffsplit, which opens the same diff from a file.
+local h = require("helpers")
+
+local function at(pat)
+  local l
+  h.wait(function()
+    l = vim.fn.match(h.lines(), pat) + 1
+    return l > 0
+  end, pat)
+  vim.api.nvim_win_set_cursor(0, { l, 0 })
+  return l
+end
+
+local function open(dir, opts)
+  vim.cmd.cd(dir)
+  vim.cmd("enew")
+  require("kiln").open(vim.tbl_extend("force", { kind = "replace" }, opts))
+end
+
+---The two windows of the current tab with diff mode on, left first.
+local function diff_wins()
+  local wins = vim.tbl_filter(function(w)
+    return vim.wo[w].diff
+  end, vim.api.nvim_tabpage_list_wins(0))
+  table.sort(wins, function(a, b)
+    return vim.api.nvim_win_get_position(a)[2] < vim.api.nvim_win_get_position(b)[2]
+  end)
+  return wins
+end
+
+local function wait_diff_tab()
+  h.wait(function()
+    return #diff_wins() == 2
+  end, "diff tab")
+  local wins = diff_wins()
+  return vim.api.nvim_win_get_buf(wins[1]), vim.api.nvim_win_get_buf(wins[2])
+end
+
+local function close_tab()
+  vim.cmd("tabclose")
+end
+
+return {
+  {
+    "]] and [[ jump between the sections of the branch and diff views",
+    function()
+      local dir = h.repo(
+        "git remote add origin /nonexistent && git commit -q --allow-empty -m c1"
+          .. " && git update-ref refs/remotes/origin/main HEAD && echo a > a && git add a"
+          .. " && git commit -qm c2"
+      )
+      open(dir, { view = "branch" })
+      at("^Head:")
+      vim.cmd("normal ]]")
+      h.eq("Local (1)", vim.fn.getline("."))
+      vim.cmd("normal ]]")
+      h.eq("Remote origin (1)", vim.fn.getline("."))
+      vim.cmd("normal [[")
+      h.eq("Local (1)", vim.fn.getline("."))
+      open(dir, { view = "diff", range = "HEAD~..HEAD" })
+      at("^Diff:")
+      vim.cmd("normal ]]")
+      h.eq("Commits (1)", vim.fn.getline("."))
+      vim.cmd("normal ]]")
+      h.eq("Files (1)", vim.fn.getline("."))
+    end,
+  },
+  {
+    "yp copies the path of the file under the cursor",
+    function()
+      local dir =
+        h.repo("mkdir d && echo a > d/a && git add d && git commit -qm c && echo b >> d/a")
+      open(dir, { view = "status" })
+      at("^M d/a$")
+      vim.cmd('normal "ayp')
+      h.eq("d/a", vim.fn.getreg("a"))
+    end,
+  },
+  {
+    "dv shows index and worktree of an unstaged file, the worktree side editable",
+    function()
+      local dir = h.repo("printf '1\\n2\\n' > f && git add f && git commit -qm c && echo 3 >> f")
+      open(dir, { view = "status" })
+      at("^M f$")
+      vim.cmd("normal dv")
+      local left, right = wait_diff_tab()
+      h.eq({ "1", "2" }, vim.api.nvim_buf_get_lines(left, 0, -1, false))
+      h.eq("kiln://show/index:f", vim.api.nvim_buf_get_name(left))
+      h.eq(vim.fs.joinpath(dir, "f"), vim.api.nvim_buf_get_name(right))
+      h.eq(true, vim.bo[right].modifiable)
+      h.eq(right, vim.api.nvim_get_current_buf())
+      close_tab()
+    end,
+  },
+  {
+    "dv on a file whose name another open side contains opens a side of its own",
+    function()
+      local dir = h.repo(
+        "echo c > a.c && echo cpp > a.cpp && git add . && git commit -qm c"
+          .. " && echo c2 >> a.c && echo cpp2 >> a.cpp"
+      )
+      open(dir, { view = "status", kind = "tab" })
+      local view = vim.api.nvim_get_current_tabpage()
+      at("^M a.cpp$")
+      vim.cmd("normal dv")
+      local cpp = wait_diff_tab()
+      vim.api.nvim_set_current_tabpage(view)
+      at("^M a.c$")
+      vim.cmd("normal dv")
+      h.wait(function()
+        return vim.api.nvim_get_current_tabpage() ~= view
+          and #diff_wins() == 2
+          and vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(diff_wins()[1]))
+            == "kiln://show/index:a.c"
+      end, "diff tab of a.c")
+      h.eq(
+        { "c" },
+        vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(diff_wins()[1]), 0, -1, false)
+      )
+      h.eq("kiln://show/index:a.cpp", vim.api.nvim_buf_get_name(cpp))
+      h.eq({ "cpp" }, vim.api.nvim_buf_get_lines(cpp, 0, -1, false))
+      close_tab()
+      close_tab()
+    end,
+  },
+  {
+    "dv shows the parent and the commit for a file of a commit, empty for a new file",
+    function()
+      local dir = h.repo(
+        "echo 1 > f && git add f && git commit -qm c1 && echo 2 > f && echo n > n && git add f n"
+          .. " && git commit -qm c2"
+      )
+      open(dir, { view = "log" })
+      at(" c2$")
+      vim.cmd("normal >")
+      at("^  M f$")
+      vim.cmd("normal dv")
+      local left, right = wait_diff_tab()
+      h.eq({ "1" }, vim.api.nvim_buf_get_lines(left, 0, -1, false))
+      h.eq({ "2" }, vim.api.nvim_buf_get_lines(right, 0, -1, false))
+      h.eq(false, vim.bo[right].modifiable)
+      close_tab()
+      at("^  A n$")
+      vim.cmd("normal dv")
+      left, right = wait_diff_tab()
+      h.eq({ "" }, vim.api.nvim_buf_get_lines(left, 0, -1, false))
+      h.eq({ "n" }, vim.api.nvim_buf_get_lines(right, 0, -1, false))
+      close_tab()
+    end,
+  },
+  {
+    "dv in the diff view compares the merge base with the worktree when the right side is HEAD",
+    function()
+      local dir = h.repo(
+        "echo 1 > f && git add f && git commit -qm base && git branch old"
+          .. " && echo 2 > f && git commit -qam c2 && echo 3 > f"
+      )
+      open(dir, { view = "diff", range = "old...HEAD" })
+      at("^M f ")
+      vim.cmd("normal dv")
+      local left, right = wait_diff_tab()
+      h.eq({ "1" }, vim.api.nvim_buf_get_lines(left, 0, -1, false))
+      h.eq(vim.fs.joinpath(dir, "f"), vim.api.nvim_buf_get_name(right))
+      h.eq({ "3" }, vim.api.nvim_buf_get_lines(right, 0, -1, false))
+      close_tab()
+    end,
+  },
+  {
+    "writing the index side of dv stages it, and dv shows what git has now",
+    function()
+      local dir = h.repo(
+        "printf '1\\n2\\n' > f && printf 'x' > nl && git add f nl && git commit -qm c"
+          .. " && echo 3 >> f && printf 'x\\ny' > nl"
+      )
+      open(dir, { view = "status" })
+      at("^M f$")
+      vim.cmd("normal dv")
+      local left = wait_diff_tab()
+      h.eq("acwrite", vim.bo[left].buftype)
+      vim.api.nvim_buf_set_lines(left, 2, 2, false, { "3" })
+      local msgs, restore = h.capture_notify()
+      vim.api.nvim_buf_call(left, function()
+        vim.cmd("write")
+      end)
+      h.wait(function()
+        return #msgs > 0
+      end, "written")
+      restore()
+      h.eq("kiln: wrote f to the index", msgs[1])
+      h.eq(false, vim.bo[left].modified)
+      h.eq("1\n2\n3\n", h.sh(dir, "git show :f"))
+      h.eq("", h.sh(dir, "git diff -- f"))
+      close_tab()
+      -- dv shows the index as it is after a change made outside.
+      h.sh(dir, "git reset -q -- f")
+      open(dir, { view = "status" })
+      at("^M f$")
+      vim.cmd("normal dv")
+      left = wait_diff_tab()
+      h.eq({ "1", "2" }, vim.api.nvim_buf_get_lines(left, 0, -1, false))
+      close_tab()
+      -- A file without a final newline keeps it so.
+      open(dir, { view = "status" })
+      at("^M nl$")
+      vim.cmd("normal dv")
+      left = wait_diff_tab()
+      vim.api.nvim_buf_set_lines(left, 0, -1, false, { "x", "y" })
+      msgs, restore = h.capture_notify()
+      vim.api.nvim_buf_call(left, function()
+        vim.cmd("write")
+      end)
+      h.wait(function()
+        return #msgs > 0
+      end, "written")
+      restore()
+      h.eq("x\ny", h.sh(dir, "git show :nl"))
+      close_tab()
+    end,
+  },
+  {
+    "dv keeps the CRLF line endings of a file, and writing the index side keeps them",
+    function()
+      local dir = h.repo(
+        "printf 'a\\r\\nb\\r\\n' > f && git add f && git commit -qm c && printf 'a\\r\\nB\\r\\n' > f"
+      )
+      open(dir, { view = "status" })
+      at("^M f$")
+      vim.cmd("normal dv")
+      local left = wait_diff_tab()
+      h.eq({ "a", "b" }, vim.api.nvim_buf_get_lines(left, 0, -1, false))
+      h.eq("dos", vim.bo[left].fileformat)
+      vim.api.nvim_buf_set_lines(left, 2, 2, false, { "c" })
+      local msgs, restore = h.capture_notify()
+      vim.api.nvim_buf_call(left, function()
+        vim.cmd("write")
+      end)
+      h.wait(function()
+        return #msgs > 0
+      end, "written")
+      restore()
+      h.eq("kiln: wrote f to the index", msgs[1])
+      -- h.sh reads its output as text, which drops CRs: compare bytes.
+      h.eq(
+        " a \\r \\n b \\r \\n c \\r \\n ",
+        h.sh(dir, "git show :f | od -An -c | tr -s ' \\n' ' '")
+      )
+      close_tab()
+    end,
+  },
+  {
+    "writing the index side of dv keeps the CRLF of the index under core.autocrlf",
+    function()
+      local dir = h.repo(
+        "printf '1\\r\\n2\\r\\n' > f && git add f && git commit -qm c"
+          .. " && git config core.autocrlf true && printf '1\\r\\n2\\r\\n3\\r\\n' > f"
+      )
+      open(dir, { view = "status" })
+      at("^M f$")
+      vim.cmd("normal dv")
+      local left = wait_diff_tab()
+      vim.api.nvim_buf_set_lines(left, 0, 1, false, { "ONE" })
+      local msgs, restore = h.capture_notify()
+      vim.api.nvim_buf_call(left, function()
+        vim.cmd("write")
+      end)
+      h.wait(function()
+        return #msgs > 0
+      end, "written")
+      restore()
+      h.eq(" O N E \\r \\n 2 \\r \\n ", h.sh(dir, "git show :f | od -An -c | tr -s ' \\n' ' '"))
+      close_tab()
+    end,
+  },
+  {
+    "lines written to the empty index side of a file added with git add -N end with a newline",
+    function()
+      local dir = h.repo(
+        "echo a > a && git add a && git commit -qm c && printf 'x\\ny\\n' > n && git add -N n"
+      )
+      open(dir, { view = "status" })
+      at("^A n$")
+      vim.cmd("normal dv")
+      local left = wait_diff_tab()
+      vim.api.nvim_buf_set_lines(left, 0, -1, false, { "x", "y" })
+      local msgs, restore = h.capture_notify()
+      vim.api.nvim_buf_call(left, function()
+        vim.cmd("write")
+      end)
+      h.wait(function()
+        return #msgs > 0
+      end, "written")
+      restore()
+      h.eq("x\ny\n", h.sh(dir, "git show :n"))
+      h.eq("", h.sh(dir, "git diff -- n"))
+      close_tab()
+    end,
+  },
+  {
+    "writing the index side of dv refuses when the index changed since it was loaded",
+    function()
+      local dir = h.repo("printf '1\\n2\\n' > f && git add f && git commit -qm c && echo 3 >> f")
+      open(dir, { view = "status" })
+      at("^M f$")
+      vim.cmd("normal dv")
+      local index = wait_diff_tab()
+      local function write()
+        local msgs, restore = h.capture_notify()
+        vim.api.nvim_buf_call(index, function()
+          vim.cmd("write")
+        end)
+        h.wait(function()
+          return #msgs > 0
+        end, "written")
+        restore()
+        return msgs[1]
+      end
+      vim.api.nvim_buf_set_lines(index, 0, 1, false, { "one" })
+      -- Staged meanwhile, as s in the status view does.
+      h.sh(dir, "git add f")
+      local msg = write()
+      assert(msg:find("index entry of f changed since it was loaded"), msg)
+      h.eq(true, vim.bo[index].modified)
+      h.eq("1\n2\n3\n", h.sh(dir, "git show :f"))
+      -- dv again keeps the edits, and with them what they were made on. The
+      -- file is staged now: the index is the right side.
+      vim.cmd("tabfirst")
+      h.wait(function()
+        return vim.fn.match(h.lines(), "^Unstaged") == -1
+      end, "status redrawn")
+      at("^M f$")
+      vim.cmd("normal dv")
+      local _, right = wait_diff_tab()
+      h.eq(index, right)
+      h.eq({ "one", "2" }, vim.api.nvim_buf_get_lines(index, 0, -1, false))
+      msg = write()
+      assert(msg:find("changed since it was loaded"), msg)
+      -- With the edits given up, dv loads the index again; the buffer then
+      -- writes, and writes again after that.
+      vim.bo[index].modified = false
+      vim.cmd("tabfirst | tabonly")
+      at("^M f$")
+      vim.cmd("normal dv")
+      _, index = wait_diff_tab()
+      h.eq({ "1", "2", "3" }, vim.api.nvim_buf_get_lines(index, 0, -1, false))
+      vim.api.nvim_buf_set_lines(index, 0, 1, false, { "one" })
+      h.eq("kiln: wrote f to the index", write())
+      vim.api.nvim_buf_set_lines(index, 1, 2, false, { "two" })
+      h.eq("kiln: wrote f to the index", write())
+      h.eq("one\ntwo\n3\n", h.sh(dir, "git show :f"))
+      close_tab()
+    end,
+  },
+  {
+    "yC copies the hash of HEAD whatever is under the cursor",
+    function()
+      local dir = h.repo("git commit -q --allow-empty -m c1 && git commit -q --allow-empty -m c2")
+      open(dir, { view = "log" })
+      at(" c1$")
+      vim.fn.setreg("a", "")
+      vim.cmd('normal "ayC')
+      local head = vim.trim(h.sh(dir, "git rev-parse HEAD"))
+      h.wait(function()
+        return vim.fn.getreg("a") == head
+      end, "HEAD copied")
+    end,
+  },
+  {
+    "yC on an unborn branch says there is no commit",
+    function()
+      local dir = h.repo("true")
+      local msgs, restore = h.capture_notify()
+      local ok, err = pcall(function()
+        open(dir, { view = "status" })
+        at("^Head:")
+        vim.fn.setreg("a", "kept")
+        vim.cmd('normal "ayC')
+        h.wait(function()
+          return table.concat(msgs, "\n"):find("no commit at HEAD", 1, true) ~= nil
+        end, "no commit message")
+      end)
+      restore()
+      assert(ok, err)
+      h.eq("kept", vim.fn.getreg("a"))
+    end,
+  },
+  {
+    ":Kiln diffsplit shows the index beside the file of the current buffer, or a revision",
+    function()
+      local dir = h.repo(
+        "mkdir d && echo 1 > d/f && git add d && git commit -qm c1 && echo 2 > d/f"
+          .. " && git commit -qam c2 && echo 3 > d/f && git add d/f && echo 4 > d/f"
+      )
+      vim.cmd.cd(dir)
+      vim.cmd.edit("d/f")
+      local file = vim.api.nvim_get_current_buf()
+      vim.cmd("Kiln diffsplit")
+      local left, right = wait_diff_tab()
+      h.eq("kiln://show/index:d/f", vim.api.nvim_buf_get_name(left))
+      h.eq({ "3" }, vim.api.nvim_buf_get_lines(left, 0, -1, false))
+      h.eq("acwrite", vim.bo[left].buftype)
+      h.eq(file, right)
+      h.eq(right, vim.api.nvim_get_current_buf())
+      close_tab()
+      vim.api.nvim_set_current_buf(file)
+      vim.cmd("Kiln diffsplit HEAD~")
+      left, right = wait_diff_tab()
+      h.eq("kiln://show/HEAD~:d/f", vim.api.nvim_buf_get_name(left))
+      h.eq({ "1" }, vim.api.nvim_buf_get_lines(left, 0, -1, false))
+      h.eq(false, vim.bo[left].modifiable)
+      h.eq(file, right)
+      close_tab()
+    end,
+  },
+  {
+    "closing a diffsplit wipes the side git holds once its window is gone, keeping edits",
+    function()
+      local dir = h.repo("echo 1 > f && git add f && git commit -qm c && echo 2 > f")
+      vim.cmd.cd(dir)
+      vim.cmd.edit("f")
+      local file = vim.api.nvim_get_current_buf()
+      -- Looking at the windows from DiffUpdated while the tab closes crashed
+      -- Neovim when the side was wiped with its window (neovim#43015).
+      local group = vim.api.nvim_create_augroup("kiln_test_diffupdated", {})
+      vim.api.nvim_create_autocmd("DiffUpdated", {
+        group = group,
+        callback = function()
+          vim.fn.win_findbuf(file)
+          vim.fn.getwininfo()
+        end,
+      })
+      vim.cmd("Kiln diffsplit")
+      local left = wait_diff_tab()
+      close_tab()
+      h.wait(function()
+        return not vim.api.nvim_buf_is_valid(left)
+      end, "the index side wiped")
+      vim.api.nvim_set_current_buf(file)
+      vim.cmd("Kiln diffsplit")
+      left = wait_diff_tab()
+      vim.api.nvim_buf_set_lines(left, 0, -1, false, { "edited" })
+      close_tab()
+      vim.wait(50)
+      vim.api.nvim_del_augroup_by_id(group)
+      h.eq(true, vim.api.nvim_buf_is_valid(left))
+      h.eq({ "edited" }, vim.api.nvim_buf_get_lines(left, 0, -1, false))
+      vim.api.nvim_buf_delete(left, { force = true })
+    end,
+  },
+  {
+    ":Kiln diffsplit refuses a buffer that is no file of the repository and a missing revision",
+    function()
+      local dir = h.repo("echo 1 > f && git add f && git commit -qm c")
+      vim.cmd.cd(dir)
+      local tabs = #vim.api.nvim_list_tabpages()
+      local msgs, restore = h.capture_notify()
+      local ok, err = pcall(function()
+        vim.cmd("enew")
+        vim.cmd("Kiln diffsplit")
+        vim.cmd.edit("f")
+        vim.cmd("Kiln diffsplit nope")
+        h.wait(function()
+          return #msgs == 2
+        end, "refused")
+        vim.cmd("Kiln diffsplit kind=tab")
+      end)
+      restore()
+      assert(ok, err)
+      h.eq({
+        "kiln: diffsplit needs a file of the repository",
+        "kiln: unknown revision nope",
+        "kiln: diffsplit opens a tab page and takes no kind",
+      }, msgs)
+      h.eq(tabs, #vim.api.nvim_list_tabpages())
+    end,
+  },
+  {
+    ":Kiln diffsplit completes one revision and no kind",
+    function()
+      local dir = h.repo("git commit -q --allow-empty -m c")
+      vim.cmd.cd(dir)
+      local complete = require("kiln.command").complete
+      h.eq({ "main" }, complete("m", "Kiln diffsplit m"))
+      h.eq({}, complete("", "Kiln diffsplit main "))
+      h.eq({}, complete("kind=", "Kiln diffsplit kind="))
+    end,
+  },
+  {
+    "gu, gU, gs, gp and gP go to the sections of the status view",
+    function()
+      local dir = h.repo(
+        "git remote add origin /nonexistent && echo a > a && echo b > b && echo c > c"
+          .. " && git add . && git commit -qm c1 && git update-ref refs/remotes/origin/main HEAD"
+          .. " && git branch -q -u origin/main && git commit -q --allow-empty -m c2"
+          .. " && echo a >> a && echo b >> b && echo c >> c && git add b c && echo u > u"
+      )
+      open(dir, { view = "status" })
+      at("^Staged")
+      vim.cmd("normal gg")
+      vim.cmd("normal gs")
+      h.eq("M b", vim.fn.getline("."))
+      vim.cmd("normal 2gs")
+      h.eq("M c", vim.fn.getline("."))
+      vim.cmd("normal gU")
+      h.eq("M a", vim.fn.getline("."))
+      -- gu counts on from Untracked into Unstaged.
+      vim.cmd("normal gu")
+      h.eq("? u", vim.fn.getline("."))
+      vim.cmd("normal 2gu")
+      h.eq("M a", vim.fn.getline("."))
+      vim.cmd("normal gp")
+      assert(vim.fn.getline("."):find(" c2$"), vim.fn.getline("."))
+    end,
+  },
+  {
+    "gu counts on from Unmerged into Untracked and Unstaged",
+    function()
+      local dir = h.repo(
+        "echo a > f && echo a > g && git add . && git commit -qm base && git checkout -qb side"
+          .. " && echo s > f && git commit -qam side && git checkout -q main"
+          .. " && echo m > f && git commit -qam main && (git merge -q side || true)"
+          .. " && echo g >> g && echo u > u"
+      )
+      open(dir, { view = "status" })
+      at("^Unmerged")
+      vim.cmd("normal G")
+      vim.cmd("normal gu")
+      h.eq("U f", vim.fn.getline("."))
+      vim.cmd("normal 2gu")
+      h.eq("? u", vim.fn.getline("."))
+      vim.cmd("normal 3gu")
+      h.eq("M g", vim.fn.getline("."))
+    end,
+  },
+  {
+    "i opens the file and goes to its hunk, ][ and [] go to the ends of sections",
+    function()
+      local dir = h.repo(
+        "echo a > a && echo b > b && git add . && git commit -qm c"
+          .. " && echo a >> a && echo b >> b && echo s > s && git add s"
+      )
+      open(dir, { view = "status" })
+      at("^M a$")
+      vim.cmd("normal i")
+      h.wait(function()
+        return vim.fn.getline("."):find("^  @@") ~= nil
+      end, "first hunk of a")
+      vim.cmd("normal i")
+      h.eq("M b", vim.fn.getline("."))
+      vim.cmd("normal gg][")
+      h.eq("M b", vim.fn.getline("."))
+      vim.cmd("normal ][")
+      h.eq("A s", vim.fn.getline("."))
+      vim.cmd("normal []")
+      h.eq("M b", vim.fn.getline("."))
+      vim.cmd("normal ]m")
+      h.eq("A s", vim.fn.getline("."))
+      vim.cmd("normal [/")
+      h.eq("M b", vim.fn.getline("."))
+    end,
+  },
+  {
+    "* and # on the sign of a changed line find the line with the other sign",
+    function()
+      local dir = h.repo(
+        "printf 'x\\ny\\nz\\n' > f && git add f && git commit -qm c"
+          .. " && printf 'y\\nz\\nx\\n' > f"
+      )
+      open(dir, { view = "status" })
+      at("^M f$")
+      vim.cmd("normal =")
+      local minus = at("^  -x$")
+      vim.cmd("normal 0*")
+      h.eq("  +x", vim.fn.getline("."))
+      vim.cmd("normal 0#")
+      h.eq(minus, vim.fn.line("."))
+    end,
+  },
+}

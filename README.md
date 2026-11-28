@@ -1,0 +1,183 @@
+# kiln.nvim
+
+A Git UI for Neovim in the spirit of fugitive. Its views are plain buffers
+where the motions, visual mode and yanking of Vim work, and it is configured
+from a single Lua table.
+
+<img width="1400" height="900" alt="status" src="https://github.com/user-attachments/assets/97d8ee5f-a404-44f0-b5f0-13970f8d0312" />
+
+- **Buffers, not menus.** Commands run from keys, most of them grouped by
+  area under one prefix, such as `c` for commits and `r` for history. `g?`
+  lists the keys of a view.
+- **Fine-grained.** Stage, unstage and discard files, hunks or the lines of a
+  visual selection.
+- **History from the views.** Take files, hunks or lines out of an old commit,
+  reword, drop and move commits, fold staged changes into a commit, all
+  without editing a todo list.
+- **Asks before discarding.** Keys that throw something away ask first, and
+  the others report the way back, such as the previous HEAD of a rewrite.
+- **Out of the way.** git runs in the background, and the views follow
+  changes made outside kiln.
+
+## Why kiln
+
+kiln starts from fugitive: plain buffers, the motions of Vim, and a key to
+stage a file, a hunk or a line. Its focus is the log and the branches: a log
+view and a branch view act on commits and branches with a key each, the same
+keys as in the status view, and history is edited from them without a todo
+list. It lives in the editor, so when a rebase stops on a conflict, the file
+is a buffer away.
+
+It is written for those who like working in the buffers of fugitive and want
+the log and history editing to work the same way. It does not cover all of
+fugitive, such as blame, and the two can be installed together.
+
+## Tour
+
+Folding a `fixup!` commit into its commit with `rf` and moving a commit with
+`rj`, from the log. `go` shows the git commands kiln ran.
+
+<img width="1400" height="900" alt="log" src="https://github.com/user-attachments/assets/9fd88cb1-ede9-4ad5-ba33-349fe1e4fd0d" />
+
+Comparing a branch with HEAD with `>` and deleting a merged branch with `x`,
+from the branch view. `gd` reviews what a branch added, the way a pull
+request shows it, and `cp` applies one of its files.
+
+<img width="1400" height="900" alt="branch" src="https://github.com/user-attachments/assets/211db9f4-1536-4ad3-9345-abafd3e5ae8f" />
+
+Cherry-picking a commit with `cp` from the log of another branch. It stops
+on a conflict: the status view lists it, `<CR>` opens the file at the
+conflict in the window below, `s` marks it resolved and `rr` continues.
+
+<img width="1400" height="900" alt="conflict" src="https://github.com/user-attachments/assets/bac27378-5834-4623-97f4-6d9afa544eff" />
+
+## Requirements
+
+- Neovim 0.12 or newer
+- git 2.49 or newer
+- Linux or macOS
+
+Run `:checkhealth kiln` to verify them.
+
+## Installation
+
+With [lazy.nvim](https://github.com/folke/lazy.nvim):
+
+```lua
+{ "moriyoshi-kasuga/kiln.nvim", lazy = false, version = "*", opts = {} }
+```
+
+kiln defines only its command and a few autocommands at startup, so it does
+not need lazy-loading. Loaded on `:Kiln` instead, `setup()` would not run
+before then, and `:checkhealth kiln` could not check the configuration.
+`lazy = false` keeps it loaded at startup when lazy.nvim is set to lazy-load
+by default. `version = "*"` installs the latest release; without it, the
+latest commit of `main` is installed, with changes not yet in the
+changelog.
+
+With `vim.pack`:
+
+```lua
+vim.pack.add({
+  { src = "https://github.com/moriyoshi-kasuga/kiln.nvim", version = vim.version.range("*") },
+})
+require("kiln").setup()
+```
+
+## Quick start
+
+`:Kiln` opens the status view. Move to a file under Unstaged, press `s` to
+stage it and `cc` to commit, write the message and `:wq`. `g?` lists every
+key of the view you are in.
+
+## Usage
+
+```text
+:Kiln                         " status view
+:Kiln log [rev...] [-- path]  " log, e.g. :Kiln log -- %
+:Kiln branch                  " branch view
+:Kiln diff main...HEAD        " what the current branch changed
+:Kiln diffsplit [rev]         " the current file beside the index or rev
+:Kiln git <args>              " any git command; log, show, diff in a buffer
+```
+
+The main keys:
+
+| Key | Action |
+|-----|--------|
+| `s` `u` `x` | Stage, unstage, discard. On a commit, `u` and `x` take changes out of it |
+| `>` `<` `=` | Show, hide, toggle the files of a commit or the diff of a file |
+| `<CR>` | Open what is under the cursor |
+| `cc` `ca` `ce` `cw` | Commit, amend, amend keeping the message, reword HEAD |
+| `cf` `cs` `ci` `cq` | Create a `fixup!` or `squash!` commit for a commit, or fold the staged changes into it now as a fixup or a squash |
+| `cp` `cr` | Cherry-pick, revert the commits under the cursor or selected |
+| `rw` `rd` `rf` `rq` `rj` `rk` `ri` | Reword, drop, fold its `fixup!` or `squash!` commits into it, move down, move up, rebase interactively |
+| `rr` `rs` `ra` | Continue, skip, abort the operation in progress (rebase, merge, cherry-pick, revert, am) |
+| `oo` `on` | Switch to a branch, create one |
+| `oO` `oN` | The same, ignoring the cursor (branch from HEAD) |
+| `pf` `pl` `pp` | Fetch, pull, push |
+| `<C-c>` | Stop the git commands kiln runs |
+| `Zz` `Za` `Zp` | Stash, apply, pop |
+| `gs` `gl` `gb` `gd` | Status, log, branch and diff views |
+| `gL` | Log of HEAD, whatever is under the cursor |
+| `R` | Refresh the view, for changes it did not see |
+| `.` | Start `:Kiln git` with the files or commits under the cursor |
+| `g?` | Every key of the view |
+| `gq` | Close the view (`q` is left to record macros; map it in Configuration) |
+
+The commit message opens in a buffer: `:wq` commits, and `:q` (or `:q!`
+once edited) aborts. The same goes for the messages of `rw` and `rq` and the
+todo list of `ri`. When a rebase or a cherry-pick stops on a conflict, the
+status view lists the files under Unmerged: `<CR>` opens one at the conflict,
+`s` marks it resolved once the markers are gone, and `rr` continues.
+
+Everything else is in `:help kiln`: every key, the configuration, custom
+mappings and the Lua API.
+
+## Configuration
+
+```lua
+require("kiln").setup({
+  kind = "tab", -- where views open: tab, replace, split, vsplit, float, previous
+  commit = { kind = "float" },
+  mappings = {
+    -- keys of every view; false removes a default mapping
+    common = { ["gq"] = false, ["q"] = "close" },
+    status = {
+      ["S"] = { "stage", mode = "n" },
+    },
+  },
+})
+```
+
+See `:help kiln-config` for the options and `:help kiln-mappings` for
+mappings, actions and the `ctx` that custom mappings receive.
+
+## Versioning
+
+kiln follows semantic versioning. `:help kiln-compatibility` states the
+public interface and what may change before 1.0, and the
+[changelog](CHANGELOG.md) lists every change to it.
+
+## Development
+
+Tasks run with [mise](https://mise.jdx.dev). The pinned tools are declared
+per task, so they never replace the `nvim` on your PATH.
+
+```sh
+mise run dev            # throwaway Neovim inside a generated sandbox repository
+mise run dev /some/repo # same, inside another repository
+mise run sandbox        # recreate the sandbox repository
+mise run test
+mise run fmt            # fmt:check and typecheck run in CI too
+mise run demo           # record demo/*.tape as GIFs; needs vhs on PATH
+```
+
+What kiln is and the rules every change keeps are in
+[docs/requirements.md](docs/requirements.md), the decisions behind them in
+[docs/adr/](docs/adr/), and how kiln is tested in
+[docs/testing.md](docs/testing.md).
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,231 @@
+local h = require("helpers")
+
+local function open_status(dir)
+  vim.cmd.cd(dir)
+  require("kiln").open({ view = "status", kind = "replace" })
+  h.wait(function()
+    return (h.lines()[1] or ""):find("^Head:") ~= nil
+  end, "status drawn")
+end
+
+return {
+  {
+    "gq on a view opened in a tab goes back to the tab page it was opened from",
+    function()
+      local dir = h.repo("git commit -q --allow-empty -m c1")
+      vim.cmd.cd(dir)
+      vim.cmd("tabonly")
+      vim.cmd("tabnew")
+      vim.cmd("tabnew")
+      vim.cmd("tabfirst")
+      local first = vim.api.nvim_get_current_tabpage()
+      -- tab split puts the view right after the first tab page.
+      require("kiln").open({ view = "status", kind = "tab" })
+      h.wait(function()
+        return (h.lines()[1] or ""):find("^Head:") ~= nil
+      end, "status drawn")
+      -- Switching to the log in place keeps the way back.
+      vim.cmd("Kiln log kind=replace")
+      vim.cmd("normal gq")
+      h.eq("kilnstatus", vim.bo.filetype)
+      vim.cmd("normal gq")
+      h.eq(first, vim.api.nvim_get_current_tabpage())
+      h.eq(3, #vim.api.nvim_list_tabpages())
+      vim.cmd("tabonly")
+    end,
+  },
+  {
+    "a view opened in the previous window closes back to the buffer it replaced",
+    function()
+      local dir = h.repo("echo a > a && git add a && git commit -qm init")
+      vim.cmd.cd(dir)
+      vim.cmd("edit a")
+      local file_buf = vim.api.nvim_get_current_buf()
+      local other = vim.api.nvim_get_current_win()
+      vim.cmd("new")
+      require("kiln").open({ view = "status", kind = "previous" })
+      h.eq(other, vim.api.nvim_get_current_win())
+      h.wait(function()
+        return (h.lines()[1] or ""):find("^Head:") ~= nil
+      end, "status drawn")
+      vim.cmd("normal gq")
+      h.eq(2, #vim.api.nvim_tabpage_list_wins(0))
+      h.eq(file_buf, vim.api.nvim_win_get_buf(other))
+    end,
+  },
+  {
+    "a view opened in the previous window with none usable closes its split",
+    function()
+      local dir = h.repo("echo a > a && git add a && git commit -qm init")
+      vim.cmd.cd(dir)
+      vim.cmd("enew")
+      require("kiln").open({ view = "status", kind = "previous" })
+      h.eq(2, #vim.api.nvim_tabpage_list_wins(0))
+      h.wait(function()
+        return (h.lines()[1] or ""):find("^Head:") ~= nil
+      end, "status drawn")
+      vim.cmd("normal gq")
+      h.eq(1, #vim.api.nvim_tabpage_list_wins(0))
+    end,
+  },
+  {
+    "a view deleted with :bdelete opens again as a working view",
+    function()
+      local dir = h.repo("echo a > a && git add a && git commit -qm init")
+      vim.cmd("enew")
+      open_status(dir)
+      vim.cmd("bdelete")
+      open_status(dir)
+      h.eq(1, #vim.fn.win_findbuf(vim.api.nvim_get_current_buf()))
+      assert(vim.fn.maparg("g?", "n", false, true).lhs, "no mappings in the view")
+    end,
+  },
+  {
+    ":Kiln in a view, commit buffer or edit buffer works on its repository",
+    function()
+      local cwd = h.repo("git commit -q --allow-empty -m cwd")
+      local other = h.repo("echo a > a && git add a && git commit -qm other && echo b > a")
+      local root = vim.fs.normalize(vim.uv.fs_realpath(other) or other)
+      vim.cmd.cd(cwd)
+      vim.cmd("enew")
+      require("kiln").open({ view = "status", root = other, kind = "replace" })
+      h.wait(function()
+        return (h.lines()[1] or ""):find("^Head:") ~= nil
+      end, "status of the other repository")
+      -- From the view.
+      vim.cmd("Kiln log kind=replace")
+      h.eq("kiln://log/" .. root, vim.api.nvim_buf_get_name(0))
+      local msgs, restore = h.capture_notify()
+      local ok, err = pcall(function()
+        vim.cmd([[Kiln git commit -q --allow-empty -m "from the view"]])
+        h.wait(function()
+          return #msgs > 0
+        end, "commit from the view")
+        h.eq("from the view\n", h.sh(other, "git log -1 --format=%s"))
+        -- From the edit buffer of :Kiln git.
+        vim.cmd("Kiln git commit --allow-empty")
+        local edit
+        h.wait(function()
+          edit = vim.fn.bufnr("^kiln://edit/")
+          return edit > 0
+        end, "edit buffer")
+        vim.api.nvim_set_current_buf(edit)
+        vim.cmd("Kiln branch kind=split")
+        h.eq("kiln://branch/" .. root, vim.api.nvim_buf_get_name(0))
+        vim.api.nvim_buf_delete(edit, { force = true })
+        h.wait(function()
+          return #msgs > 1
+        end, "edit aborted")
+      end)
+      restore()
+      assert(ok, tostring(err))
+      -- From the commit buffer.
+      h.sh(other, "git add a")
+      require("kiln").open({ view = "commit", root = other, kind = "replace" })
+      h.wait(function()
+        return vim.api.nvim_buf_get_name(0):find("COMMIT_EDITMSG$") ~= nil
+      end, "commit buffer")
+      vim.cmd("Kiln status kind=split")
+      h.eq("kiln://status/" .. root, vim.api.nvim_buf_get_name(0))
+    end,
+  },
+  {
+    "a view opens over the empty buffer a restored session left with its name",
+    function()
+      local dir = h.repo("echo a > a && git add a && git commit -qm init")
+      vim.cmd("enew")
+      open_status(dir)
+      local session = vim.fn.tempname()
+      vim.cmd("mksession " .. vim.fn.fnameescape(session))
+      vim.cmd("silent! %bwipeout!")
+      -- Without the cleanup kiln does when a session is loaded.
+      vim.o.eventignore = "SessionLoadPost"
+      vim.cmd("silent source " .. vim.fn.fnameescape(session))
+      vim.o.eventignore = ""
+      local leftover = vim.fn.bufnr("^kiln://status/")
+      assert(leftover > 0, "the session has no buffer of the view")
+      local win = vim.fn.win_findbuf(leftover)[1]
+      assert(win, "the session shows no buffer of the view")
+      open_status(dir)
+      assert(vim.fn.maparg("g?", "n", false, true).lhs, "no mappings in the view")
+      h.eq(false, vim.api.nvim_buf_is_valid(leftover))
+      -- The view takes the window of the leftover buffer.
+      h.eq(win, vim.api.nvim_get_current_win())
+    end,
+  },
+  {
+    "loading a session drops the windows it saved of the views",
+    function()
+      local dir = h.repo("echo a > a && git add a && git commit -qm init")
+      vim.cmd.cd(dir)
+      vim.cmd("silent! tabonly")
+      vim.cmd("enew")
+      require("kiln").open({ view = "status", kind = "tab" })
+      h.wait(function()
+        return (h.lines()[1] or ""):find("^Head:") ~= nil
+      end, "status drawn")
+      vim.cmd("vsplit")
+      require("kiln").open({ view = "log", kind = "replace" })
+      h.eq(2, #vim.api.nvim_list_tabpages())
+      local session = vim.fn.tempname()
+      vim.cmd("mksession " .. vim.fn.fnameescape(session))
+      vim.cmd("silent! %bwipeout!")
+      vim.cmd("silent source " .. vim.fn.fnameescape(session))
+      h.wait(function()
+        for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+          if vim.api.nvim_buf_get_name(buf):find("^kiln://") then
+            return false
+          end
+        end
+        return true
+      end, "no buffer of kiln left")
+      h.eq(1, #vim.api.nvim_list_tabpages())
+    end,
+  },
+  {
+    "unstaging in a status that fits in the window keeps its first line in sight",
+    function()
+      local dir = h.repo(
+        "for f in a b c d; do echo 1 > $f; done && git add . && git commit -qm init"
+          .. " && for f in a b c d; do echo 2 > $f; done && git add ."
+      )
+      vim.cmd("enew")
+      open_status(dir)
+      h.wait(function()
+        return vim.list_contains(h.lines(), "M a")
+      end, "staged files")
+      vim.api.nvim_win_set_cursor(0, { vim.fn.index(h.lines(), "M a") + 1, 0 })
+      for _, left in ipairs({ "b\nc\nd", "c\nd" }) do
+        vim.cmd("normal u")
+        h.settle()
+        h.eq(left, vim.trim(h.sh(dir, "git diff --cached --name-only")), "unstaged")
+        h.settle()
+      end
+      vim.cmd("redraw")
+      h.eq(1, vim.fn.winsaveview().topline)
+    end,
+  },
+  {
+    "a view that gets shorter while scrolled to its end keeps the window filled",
+    function()
+      local dir =
+        h.repo('for i in $(seq 1 60); do git commit -q --allow-empty -m "commit $i"; done')
+      vim.cmd.cd(dir)
+      vim.cmd("enew")
+      require("kiln").open({ view = "log", kind = "replace" })
+      h.wait(function()
+        return #h.lines() > 60
+      end, "log listed")
+      local last = #h.lines()
+      vim.cmd("normal G>")
+      h.wait(function()
+        return #h.lines() > last
+      end, "commit expanded")
+      vim.cmd("normal G")
+      vim.cmd("normal <")
+      vim.cmd("redraw")
+      h.eq(last, vim.fn.line("w$"))
+      h.eq(last - vim.api.nvim_win_get_height(0) + 1, vim.fn.line("w0"))
+    end,
+  },
+}
