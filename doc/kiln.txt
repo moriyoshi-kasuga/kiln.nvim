@@ -770,7 +770,9 @@ hooks run as usual.
 Writing and closing ~
 
 Writing the buffer closes it and hands the file back to git, which commits or
-goes on with the rebase. Closing it without writing aborts, and the message is
+goes on with the rebase. A buffer opened over another one, with `replace` or
+`previous`, gives its window back to that buffer; otherwise its window closes,
+and the last window shows an empty buffer. Closing it without writing aborts, and the message is
 gone, as with git alone. |ZZ| and |:x| write only a modified buffer, so after
 `ca` with the message unchanged they abort; use |:wq| there. Once you have
 edited the message, the buffer is modified like any other: |:q| stops with

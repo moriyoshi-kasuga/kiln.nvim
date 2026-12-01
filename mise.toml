@@ -72,6 +72,11 @@ tools = { neovim = "{{vars.neovim}}" }
 description = "Run the test suite in headless Neovim"
 run = "nvim --headless --clean -l tests/run.lua"
 
+[tasks.mutate]
+tools = { neovim = "{{vars.neovim}}" }
+description = "Mutation testing of lua/kiln, or of the files whose path contains one of the given patterns"
+run = "nvim --headless --clean -l dev/mutate.lua"
+
 [tasks.fmt]
 tools = { stylua = "{{vars.stylua}}" }
 description = "Format Lua sources"

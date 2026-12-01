@@ -65,6 +65,18 @@ and CI against the code: that the help builds and names everything the code
 defines, with the same defaults and minimum versions. Whether the prose is
 right is left to review.
 
+## Mutation testing
+
+`mise run mutate` changes one operator or call at a time in `lua/kiln` and
+runs the cases that reach the changed line. A change no case notices points
+at behavior the tests do not check; a case that notices nothing the others
+miss can go. It writes `.tmp/mutation/report.md`. The whole of `lua/kiln`
+takes hours, so name the files to look at:
+
+```sh
+mise run mutate -- kiln/patch.lua kiln/picks.lua
+```
+
 ## Isolation from the user's git configuration
 
 Tests run with an empty global and system git configuration. Separately,

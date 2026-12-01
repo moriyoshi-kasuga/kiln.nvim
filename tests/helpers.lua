@@ -42,8 +42,12 @@ function M.repo(setup)
   return dir
 end
 
+-- dev/mutate.lua shortens it: a mutant that breaks kiln often makes a case
+-- wait in vain.
+local WAIT_MS = tonumber(vim.env.KILN_WAIT_MS) or 5000
+
 function M.wait(cond, msg)
-  if not vim.wait(5000, cond, 10) then
+  if not vim.wait(WAIT_MS, cond, 10) then
     error("timed out waiting: " .. (msg or "condition"), 2)
   end
 end
