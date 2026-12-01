@@ -19,17 +19,20 @@ return {
       vim.cmd("tabnew")
       vim.cmd("tabfirst")
       local first = vim.api.nvim_get_current_tabpage()
-      -- tab split puts the view right after the first tab page.
-      require("kiln").open({ view = "status", kind = "tab" })
-      h.wait(function()
-        return (h.lines()[1] or ""):find("^Head:") ~= nil
-      end, "status drawn")
-      -- A view switched to in its window goes back to the same tab page.
-      vim.cmd("normal gl")
-      h.eq("kilnlog", vim.bo.filetype)
-      vim.cmd("normal gq")
-      h.eq(first, vim.api.nvim_get_current_tabpage())
-      h.eq(3, #vim.api.nvim_list_tabpages())
+      -- A view switched to in its window, by a key or by :Kiln, goes back to
+      -- the same tab page.
+      for _, switch in ipairs({ "normal gl", "Kiln log kind=replace" }) do
+        -- tab split puts the view right after the first tab page.
+        require("kiln").open({ view = "status", kind = "tab" })
+        h.wait(function()
+          return (h.lines()[1] or ""):find("^Head:") ~= nil
+        end, "status drawn")
+        vim.cmd(switch)
+        h.eq("kilnlog", vim.bo.filetype, switch)
+        vim.cmd("normal gq")
+        h.eq(first, vim.api.nvim_get_current_tabpage(), switch)
+        h.eq(3, #vim.api.nvim_list_tabpages(), switch)
+      end
       vim.cmd("tabonly")
     end,
   },

@@ -380,11 +380,11 @@ M.search_counterpart_back = counterpart(-1)
 ---Open the status view of the same repository.
 ---@param ctx kiln.Ctx
 function M.status_view(ctx)
-  require("kiln")._open({
+  require("kiln").open({
     view = "status",
     root = ctx._view.repo.root,
     kind = require("kiln.config").options.view_switch.kind,
-  }, ctx._view)
+  })
 end
 
 ---The branch under the cursor, in the branch view.
@@ -415,39 +415,39 @@ function M.log_view(ctx)
   elseif b then
     opts.revs = { b.rev }
   end
-  require("kiln")._open(opts, ctx._view)
+  require("kiln").open(opts)
 end
 
 ---Open the log view of HEAD in the same repository, whatever is under the
 ---cursor.
 ---@param ctx kiln.Ctx
 function M.log_view_head(ctx)
-  require("kiln")._open({
+  require("kiln").open({
     view = "log",
     root = ctx._view.repo.root,
     kind = ctx._kind or require("kiln.config").options.view_switch.kind,
-  }, ctx._view)
+  })
 end
 
 ---Open the branch view of the same repository.
 ---@param ctx kiln.Ctx
 function M.branch_view(ctx)
-  require("kiln")._open({
+  require("kiln").open({
     view = "branch",
     root = ctx._view.repo.root,
     kind = require("kiln.config").options.view_switch.kind,
-  }, ctx._view)
+  })
 end
 
 ---@param ctx kiln.Ctx
 ---@param range string
 local function open_diff(ctx, range)
-  require("kiln")._open({
+  require("kiln").open({
     view = "diff",
     root = ctx._view.repo.root,
     kind = ctx._kind or require("kiln.config").options.view_switch.kind,
     range = range,
-  }, ctx._view)
+  })
 end
 
 ---The commits on the lines of the range (in visual mode) or under the cursor,

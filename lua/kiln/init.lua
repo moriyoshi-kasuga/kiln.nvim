@@ -62,14 +62,6 @@ end
 
 ---@param opts? kiln.OpenOpts
 function M.open(opts)
-  M._open(opts)
-end
-
----Internal: `open`, from the view `from` that is switching to this one (the
----status, log, branch and diff actions).
----@param opts? kiln.OpenOpts
----@param from? kiln.View
-function M._open(opts, from)
   if not did_setup then
     M.setup()
   end
@@ -154,7 +146,7 @@ function M._open(opts, from)
     end
     v:set_args({ revs = opts.revs, paths = paths })
   end
-  v:show(opts.kind, from)
+  v:show(opts.kind)
   require("kiln.watch").ensure(repo)
   v:refresh()
 end

@@ -49,6 +49,10 @@ local ns = vim.api.nvim_create_namespace("kiln.view")
 local View = {}
 View.__index = View
 
+-- The view of each buffer, to know which view a window shows.
+---@type table<integer, kiln.View>
+local by_buf = {}
+
 ---@param cls table subclass with build_lines() and items(l1, l2)
 ---@param name kiln.ViewName
 ---@param repo kiln.Repo
@@ -63,6 +67,7 @@ function View.new(cls, name, repo)
   }, cls)
   local buf = vim.api.nvim_create_buf(false, true)
   self.buf = buf
+  by_buf[buf] = self
   vim.bo[buf].buftype = "nofile"
   vim.bo[buf].bufhidden = "hide"
   vim.bo[buf].swapfile = false
@@ -101,6 +106,7 @@ function View.new(cls, name, repo)
     buffer = buf,
     once = true,
     callback = function()
+      by_buf[buf] = nil
       if repo.views[name] == self then
         repo.views[name] = nil
       end
@@ -133,16 +139,17 @@ end
 
 ---Show the view, reusing a window that already displays it.
 ---@param kind? kiln.Kind
----@param from? kiln.View the view being switched from, shown in the current window
-function View:show(kind, from)
+function View:show(kind)
   if ui.focus_buf(self.buf) then
     return
   end
   kind = kind or config.kind_for(self.name)
   local cur = vim.api.nvim_get_current_win()
-  if kind == "replace" and from and vim.api.nvim_win_get_buf(cur) == from.buf then
-    -- Take over from the other view in its window: keep the window files open
-    -- from, and the tab page closing it goes back to.
+  local from = by_buf[vim.api.nvim_win_get_buf(cur)]
+  if kind == "replace" and from then
+    -- Take over from the view in the window, whether a key or :Kiln opened
+    -- this one: keep the window files open from, and the tab page closing it
+    -- goes back to.
     self.origin_win = from.origin_win
     self.origin_tab = from.origin_tab
     ui.open_buf(self.buf, kind)
