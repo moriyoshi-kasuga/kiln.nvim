@@ -206,6 +206,27 @@ function M.close_buf(buf, back)
   end
 end
 
+---Close the windows that show `buf` as :quit does: the last window quits
+---Neovim, or fails as :quit fails. When the tab page it was opened in with
+---"tab" closes, `tab`, the tab page it was opened from, comes back, not the
+---one next to it.
+---@param buf integer
+---@param tab? integer
+function M.quit_buf(buf, tab)
+  local cur_tab = vim.api.nvim_get_current_tabpage()
+  for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+    if #vim.api.nvim_list_wins() > 1 then
+      vim.api.nvim_win_close(win, false)
+    else
+      vim.api.nvim_set_current_win(win)
+      vim.cmd("quit")
+    end
+  end
+  if tab and not vim.api.nvim_tabpage_is_valid(cur_tab) and vim.api.nvim_tabpage_is_valid(tab) then
+    vim.api.nvim_set_current_tabpage(tab)
+  end
+end
+
 ---Name `buf` `name`, taking over a buffer left over with that name: a view
 ---unloaded by :bdelete, or an empty buffer a restored session made. `buf`
 ---takes its windows. Only for names no live buffer of kiln holds.

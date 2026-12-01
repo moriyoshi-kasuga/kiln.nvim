@@ -232,9 +232,11 @@ Moving and opening ~
 `R`		Refresh the view. Views refresh by themselves; `R` is
 		for the changes they miss (|kiln-refresh|).
 `g?`		Show the mappings of the view, grouped by area.
-`gq`		Close the view. `q` is left to record macros. Closing a
-		view opened in its own tab page goes back to the tab page
-		it was opened from.
+`gq`		Close the windows of the view, as |:quit| does: in the
+		last window it quits Neovim. `q` is left to record
+		macros. The buffer a view was opened over is left to
+		|CTRL-^|. Closing a view opened in its own tab page goes
+		back to the tab page it was opened from.
 
 Copying and diffing ~
                                                               *kiln-keys-copy*
@@ -931,8 +933,7 @@ kind		(default `"split"`)
 	`false`:
 
 	`tab`		a new tab page
-	`replace`	the current window; closing the view brings the
-			previous buffer back
+	`replace`	the current window
 	`split`		a horizontal split (the default)
 	`vsplit`	a vertical split
 	`float`		a floating window
@@ -943,8 +944,7 @@ kind		(default `"split"`)
 			messages git asks for, help, quickfix, terminals,
 			the preview window, floats, other scratch buffers
 			and windows with 'winfixwidth' or 'winfixbuf',
-			such as a file tree, are passed over. Closing the
-			view brings the previous buffer back
+			such as a file tree, are passed over
 
                                                  *kiln-config-confirm_discard*
 confirm_discard	(default `true`)
@@ -963,8 +963,7 @@ view_switch.kind
 	`gs` or `<CR>` on a commit. Buffers that are not views
 	(|kiln-introduction|) open where `commit.kind` and `output.kind`
 	say. `false` uses the `kind` of the view being opened, such as
-	`log.kind`. When the first view replaced a buffer, closing either
-	view brings that buffer back.
+	`log.kind`.
 
                                                        *kiln-config-open_file*
 open_file.kind	(default `"previous"`)

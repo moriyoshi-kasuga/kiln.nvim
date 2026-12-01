@@ -190,12 +190,12 @@ return {
     end,
   },
   {
-    "status and log replace each other and close back to the original buffer",
+    "status and log replace each other and close their window",
     function()
       local dir = h.repo("echo a > f && git add f && git commit -qm c1 && echo b >> f")
       vim.cmd.cd(dir)
       vim.cmd("edit f")
-      local file_buf = vim.api.nvim_get_current_buf()
+      vim.cmd("vsplit")
       local win = vim.api.nvim_get_current_win()
       require("kiln").open({ view = "status", kind = "replace" })
       h.wait(function()
@@ -212,16 +212,14 @@ return {
       h.eq(status_buf, vim.api.nvim_get_current_buf())
       vim.cmd("normal gl")
       h.eq(log_buf, vim.api.nvim_get_current_buf())
-      -- Closing goes back past both views to the file.
+      -- Closing closes the window, as :quit does.
       vim.cmd("normal gq")
-      h.eq(win, vim.api.nvim_get_current_win())
-      h.eq(file_buf, vim.api.nvim_get_current_buf())
-      -- From a tab of its own, closing the log goes back to the status view.
+      h.eq(false, vim.api.nvim_win_is_valid(win))
+      h.eq(1, #vim.api.nvim_tabpage_list_wins(0))
+      -- From a tab of its own, closing the log closes the tab page.
       require("kiln").open({ view = "status", kind = "tab" })
       vim.cmd("normal gl")
       h.eq(log_buf, vim.api.nvim_get_current_buf())
-      vim.cmd("normal gq")
-      h.eq(status_buf, vim.api.nvim_get_current_buf())
       vim.cmd("normal gq")
       h.eq(1, #vim.api.nvim_list_tabpages())
       require("kiln").setup({})

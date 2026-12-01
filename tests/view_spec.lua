@@ -24,10 +24,9 @@ return {
       h.wait(function()
         return (h.lines()[1] or ""):find("^Head:") ~= nil
       end, "status drawn")
-      -- Switching to the log in place keeps the way back.
-      vim.cmd("Kiln log kind=replace")
-      vim.cmd("normal gq")
-      h.eq("kilnstatus", vim.bo.filetype)
+      -- A view switched to in its window goes back to the same tab page.
+      vim.cmd("normal gl")
+      h.eq("kilnlog", vim.bo.filetype)
       vim.cmd("normal gq")
       h.eq(first, vim.api.nvim_get_current_tabpage())
       h.eq(3, #vim.api.nvim_list_tabpages())
@@ -35,12 +34,11 @@ return {
     end,
   },
   {
-    "a view opened in the previous window closes back to the buffer it replaced",
+    "a view opened in the previous window closes that window, as :quit does",
     function()
       local dir = h.repo("echo a > a && git add a && git commit -qm init")
       vim.cmd.cd(dir)
       vim.cmd("edit a")
-      local file_buf = vim.api.nvim_get_current_buf()
       local other = vim.api.nvim_get_current_win()
       vim.cmd("new")
       require("kiln").open({ view = "status", kind = "previous" })
@@ -49,8 +47,8 @@ return {
         return (h.lines()[1] or ""):find("^Head:") ~= nil
       end, "status drawn")
       vim.cmd("normal gq")
-      h.eq(2, #vim.api.nvim_tabpage_list_wins(0))
-      h.eq(file_buf, vim.api.nvim_win_get_buf(other))
+      h.eq(1, #vim.api.nvim_tabpage_list_wins(0))
+      h.eq(false, vim.api.nvim_win_is_valid(other))
     end,
   },
   {
@@ -66,6 +64,30 @@ return {
       end, "status drawn")
       vim.cmd("normal gq")
       h.eq(1, #vim.api.nvim_tabpage_list_wins(0))
+    end,
+  },
+  {
+    "gq in the last window quits Neovim, as :quit does",
+    function()
+      local dir = h.repo("git commit -q --allow-empty -m c1")
+      local root = vim.fs.dirname(vim.fs.dirname(debug.getinfo(1, "S").source:sub(2)))
+      local script = ([[
+        vim.opt.runtimepath:prepend(%q)
+        vim.cmd.runtime("plugin/kiln.lua")
+        require("kiln").open({ view = "status", kind = "replace" })
+        vim.wait(5000, function()
+          return (vim.api.nvim_buf_get_lines(0, 0, 1, false)[1] or ""):find("^Head:") ~= nil
+        end, 10)
+        vim.cmd("normal gq")
+        vim.wait(5000, function() return false end)
+        os.exit(1)
+      ]]):format(root)
+      local file = vim.fn.tempname() .. ".lua"
+      vim.fn.writefile(vim.split(script, "\n"), file)
+      local res = vim
+        .system({ vim.v.progpath, "--headless", "--clean", "-c", "luafile " .. file }, { cwd = dir })
+        :wait(10000)
+      h.eq(0, res.code)
     end,
   },
   {

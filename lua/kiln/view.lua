@@ -39,8 +39,6 @@ local ns = vim.api.nvim_create_namespace("kiln.view")
 ---@field nodes table<integer, kiln.Node> line number to node
 ---@field expanded table<string, boolean>
 ---@field origin_win? integer base window for opening files (float views only)
----@field replaced? integer buffer the window showed before the view took it over
----@field replaced_win? integer
 ---@field origin_tab? integer tab page a "tab" view was opened from, which closing it goes back to
 ---@field generation integer
 ---@field stale? boolean the repository changed and the view has not drawn since
@@ -144,25 +142,21 @@ function View:show(kind, from)
   local cur = vim.api.nvim_get_current_win()
   if kind == "replace" and from and vim.api.nvim_win_get_buf(cur) == from.buf then
     -- Take over from the other view in its window: keep the window files open
-    -- from, and the buffer it replaced, so that closing goes back past both.
+    -- from, and the tab page closing it goes back to.
     self.origin_win = from.origin_win
     self.origin_tab = from.origin_tab
-    self.replaced = from.replaced_win == cur and from.replaced or from.buf
-    self.replaced_win = ui.open_buf(self.buf, kind)
+    ui.open_buf(self.buf, kind)
     return
   end
   -- Files opened from a float go to the window the view came from.
   self.origin_win = kind == "float" and cur or nil
   -- With "tab", closing it goes back to the tab page it was opened from.
   self.origin_tab = kind == "tab" and vim.api.nvim_get_current_tabpage() or nil
-  -- Closing the view brings back the buffer it replaced, if any.
-  local win, replaced = ui.open_buf(self.buf, kind)
-  self.replaced = replaced
-  self.replaced_win = replaced and win or nil
+  ui.open_buf(self.buf, kind)
 end
 
 function View:close()
-  ui.close_buf(self.buf, { win = self.replaced_win, buf = self.replaced, tab = self.origin_tab })
+  ui.quit_buf(self.buf, self.origin_tab)
 end
 
 ---@param mode "n"|"v"
