@@ -297,8 +297,14 @@ local function file_key(n)
   end
 end
 
+local function is_stop(n)
+  return is_file(n) or is_hunk(n)
+end
+
 ---Expand the file under the cursor and go to its first hunk, or go to the
----next file or hunk when it is open, as `i` does in fugitive.
+---next file or hunk when it is open, as `i` does in fugitive. A file that
+---opens without hunks, such as a binary file or an untracked directory, goes
+---on to the next file or hunk.
 ---@param ctx kiln.Ctx
 function M.next_expand(ctx)
   local view = ctx._view
@@ -308,23 +314,45 @@ function M.next_expand(ctx)
   local below = view.nodes[l + 1]
   if key and not (below and not is_file(below) and file_key(below) == key) then
     local deadline = vim.uv.now() + 3000
+    local dir = n.file and n.file.path and vim.endswith(n.file.path, "/") and n.file.path
     local function pick(v)
       local hit = v:find_line(function(m)
         return is_hunk(m) and file_key(m) == key
       end)
+      if hit then
+        return hit
+      end
+      local at = v:find_line(function(m)
+        return is_file(m) and file_key(m) == key
+      end)
+      local next = at and v.nodes[at + 1]
+      -- What the file holds is shown: a line of its own, such as "Binary
+      -- file", or the files of a directory.
+      local shown = next
+        and (
+          (not is_file(next) and file_key(next) == key)
+          or (dir and next.file and vim.startswith(next.file.path, dir))
+        )
+      if at and shown then
+        for i = at + 1, vim.api.nvim_buf_line_count(v.buf) do
+          local m = v.nodes[i]
+          if m and is_stop(m) then
+            return i
+          end
+        end
+        return nil
+      end
       -- The diff of a commit loads after the file shows as open.
-      if not hit and vim.uv.now() < deadline then
+      if vim.uv.now() < deadline then
         v.next_cursor = pick
       end
-      return hit
+      return nil
     end
     view.next_cursor = pick
     call(ctx, "expand", ctx)
     return
   end
-  view:jump(function(m)
-    return is_file(m) or is_hunk(m)
-  end, 1, l)
+  view:jump(is_stop, 1, l)
 end
 
 ---Jump to the file or commit [count] of the first of `sections` the status

@@ -190,7 +190,9 @@ The bracket keys below take a count, as the motions of Vim do, and all but
 `][`  `[]`	End of the next or previous section.
 `i`		Expand the file under the cursor and go to its first
 		hunk, or go to the next file or hunk when the file is
-		already expanded.
+		already expanded. A file without hunks, such as a
+		binary file, goes on to the next file or hunk, and a
+		directory to its first file.
 `*`  `#`	On the `+` or `-` of a changed line, or the indent
 		before it, search forward or backward for the line with
 		the other sign and the same text: where a moved line

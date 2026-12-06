@@ -586,6 +586,26 @@ return {
     end,
   },
   {
+    "i on a file without hunks goes on to the next file or hunk",
+    function()
+      local dir = h.repo(
+        "printf 'x\\000' > bin && echo z > z && git add . && git commit -qm c"
+          .. " && printf 'y\\000' > bin && echo z >> z && mkdir d && echo 1 > d/1 && echo 2 > d/2"
+      )
+      open(dir, { view = "status" })
+      at("^? d/$")
+      vim.cmd("normal i")
+      h.wait(function()
+        return vim.fn.getline(".") == "  ? d/1"
+      end, "first file of d/")
+      at("^M bin$")
+      vim.cmd("normal i")
+      h.wait(function()
+        return vim.fn.getline(".") == "M z"
+      end, "the file after bin")
+    end,
+  },
+  {
     "* and # on the sign of a changed line find the line with the other sign",
     function()
       local dir = h.repo(
