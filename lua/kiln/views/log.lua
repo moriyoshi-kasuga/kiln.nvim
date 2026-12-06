@@ -27,8 +27,11 @@ local M = {}
 local LOAD_AHEAD = 20
 
 -- Options of git log that change the shape of its output, which kiln parses,
--- or the order of its pages: kiln would list nothing, or list it wrongly.
+-- where it goes, or the order of its pages: kiln would list nothing, or list
+-- it wrongly. A --skip after the one of kiln would repeat the same page.
 local UNSUPPORTED = {
+  "--output",
+  "--skip",
   "--oneline",
   "--format",
   "--pretty",

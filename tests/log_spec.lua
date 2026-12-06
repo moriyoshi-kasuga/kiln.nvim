@@ -368,7 +368,9 @@ return {
     function()
       local dir = h.repo("echo a > f && git add f && git commit -qm c1")
       vim.cmd.cd(dir)
-      for _, opt in ipairs({ "--oneline", "--format=%H", "--graph", "--reverse", "-p" }) do
+      local opts = { "--oneline", "--format=%H", "--graph", "--reverse", "-p", "--skip=1" }
+      table.insert(opts, "--output=out")
+      for _, opt in ipairs(opts) do
         local msgs, restore = h.capture_notify()
         vim.cmd("Kiln log " .. opt)
         restore()
@@ -376,6 +378,7 @@ return {
           ("kiln: the log view does not take %s, which changes what git log prints"):format(opt),
         }, msgs)
       end
+      h.eq(0, vim.fn.filereadable(dir .. "/out"))
     end,
   },
   {

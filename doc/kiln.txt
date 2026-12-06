@@ -74,12 +74,13 @@ records: https://github.com/moriyoshi-kasuga/kiln.nvim/tree/main/docs/adr
 			are listed; they are paths, not patterns. Options
 			of `git log` such as `--all` or `--author=me` can be
 			given with the revisions. Options that change how
-			`git log` prints, such as `--oneline`, `--graph`,
-			`--reverse` or `-p`, are refused, and the diff that
-			`-L` or `--summary` adds is left out. `%` and `#`
-			name the current and the alternate file
-			(|kiln-paths|). After `--`, every argument is a
-			path, `kind=` included.
+			or where `git log` prints, such as `--oneline`,
+			`--graph`, `--reverse`, `-p` or `--output`, are
+			refused, as is `--skip`, which the view pages
+			with. The diff that `-L` or `--summary` adds is
+			left out. `%` and `#` name the current and the
+			alternate file (|kiln-paths|). After `--`, every
+			argument is a path, `kind=` included.
 			|kiln-log|
 >vim
 			:Kiln log origin/main kind=vsplit
