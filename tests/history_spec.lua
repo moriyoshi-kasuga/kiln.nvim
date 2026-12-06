@@ -777,7 +777,7 @@ return {
   {
     "closing the message buffer of rw without writing aborts the rebase",
     function()
-      local dir = h.repo(HISTORY)
+      local dir = h.repo(HISTORY .. " && echo x >> f1 && git add f1")
       open_log(dir)
       at(" c2$")
       local head = h.sh(dir, "git rev-parse HEAD")
@@ -798,6 +798,8 @@ return {
       h.eq("", h.sh(dir, "test -d .git/rebase-merge && echo stuck || true"))
       h.eq(head, h.sh(dir, "git rev-parse HEAD"))
       h.eq("c3\nc2\nc1\n", subjects(dir))
+      -- The staged change, set aside by --autostash, is staged again.
+      h.eq("M  f1\n", h.sh(dir, "git status --short"))
     end,
   },
   {
@@ -1088,6 +1090,27 @@ return {
       -- c2 leaves topic, which now ends at c3.
       h.eq("c2\nc4\nc3\nc1\n", subjects(dir))
       h.eq("c3\nc1\n", h.sh(dir, "git log --format=%s topic"))
+    end,
+  },
+  {
+    "a move refused for a branch tip inside the selection leaves staged changes staged",
+    function()
+      local dir = h.repo(
+        "for i in 1 2 3 4; do echo $i > f$i; git add f$i; git commit -qm c$i; done"
+          .. " && git config rebase.updateRefs true && git branch topic HEAD~"
+          .. " && echo x >> f1 && git add f1 && echo y >> f2"
+      )
+      local head = h.sh(dir, "git rev-parse HEAD")
+      open_log(dir)
+      local l4 = at(" c4$")
+      local l3 = at(" c3$")
+      vim.api.nvim_win_set_cursor(0, { l4, 0 })
+      expecting("the branch topic ends inside the selection", function()
+        vim.cmd("normal V" .. (l3 - l4) .. "jrj")
+      end)
+      settled(dir)
+      h.eq(head, h.sh(dir, "git rev-parse HEAD"))
+      h.eq("M  f1\n M f2\n", h.sh(dir, "git status --short"))
     end,
   },
   {

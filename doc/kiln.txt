@@ -556,7 +556,8 @@ it out. `rj` and `rk` refuse a selection with the tip of a branch inside it,
 other than at its newest commit; `ri` can move commits across a branch tip.
 
 Uncommitted changes are set aside during these rebases (`--autostash`) and put
-back after, unstaged, as git puts them back. When putting them back conflicts,
+back after, unstaged, as git puts them back. A rewrite that is refused, or
+given up by closing its message buffer, leaves staged changes staged. When putting them back conflicts,
 git leaves the conflicts in the worktree and keeps the changes in the stash
 too. A rebase that stops is finished with `rr` or plain git, and puts the
 changes back then. When it stopped on a fixup commit such as the one `ci`

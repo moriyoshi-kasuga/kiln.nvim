@@ -267,14 +267,52 @@ local function copy_rewrites(repo)
   )
 end
 
+---What is staged, to put back with `restore_index` when a rebase ends
+---without changing HEAD; nil when nothing is staged. --autostash puts the
+---changes back unstaged, which is what git does after a rebase that ran,
+---but a rebase that was refused or given up should leave them as they were.
+---Inside kiln.async.run.
+---@param repo kiln.Repo
+---@return { head: string, tree: string }?
+local function staged_index(repo)
+  if not has_staged(repo) then
+    return nil
+  end
+  local head = resolve(repo, "HEAD")
+  local res = repo:git({ "write-tree" })
+  if not head or res.code ~= 0 then
+    return nil
+  end
+  return { head = head, tree = vim.trim(res.stdout) }
+end
+
+---Put back the index that `staged_index` saved, when no rebase is in
+---progress and HEAD has not moved: the rebase was refused or aborted, and
+---git has put the changes back in the worktree.
+---Inside kiln.async.run.
+---@param repo kiln.Repo
+---@param saved? { head: string, tree: string }
+local function restore_index(repo, saved)
+  if not saved or ops.rebasing(repo) or resolve(repo, "HEAD") ~= saved.head then
+    return
+  end
+  if repo:git({ "read-tree", saved.tree }).code == 0 then
+    repo:git({ "update-index", "-q", "--refresh" })
+  end
+end
+
 ---Rebase the commits from `first` on, editing the todo list with `todo`.
+---A rebase that does not start, because `todo` refuses it, leaves staged
+---changes staged. The second result is for `restore_index` after an abort.
 ---Inside kiln.async.run.
 ---@param repo kiln.Repo
 ---@param first kiln.Commit
 ---@param todo fun(lines: string[]): string[]?
 ---@param opts? kiln.GitCmdOpts
 ---@return kiln.GitResult
+---@return { head: string, tree: string }? saved
 local function rebase(repo, first, todo, opts)
+  local saved = staged_index(repo)
   local edit = todo
   todo = function(lines)
     local out = edit(lines)
@@ -301,7 +339,10 @@ local function rebase(repo, first, todo, opts)
     },
     vim.tbl_extend("force", opts or {}, { todo = todo })
   )
-  return res
+  if res.code ~= 0 then
+    restore_index(repo, saved)
+  end
+  return res, saved
 end
 
 ---Set the todo line of each of `commits` to `action`.
@@ -636,7 +677,7 @@ function M.reword(repo, commit, on_done)
     -- as closing the commit buffer gives up a commit.
     local before = head_short(repo)
     local opened, written = false, false
-    local res = rebase(repo, commit, set_action({ commit }, "reword"), {
+    local res, saved = rebase(repo, commit, set_action({ commit }, "reword"), {
       on_edit = function(buf)
         opened = true
         vim.api.nvim_create_autocmd("BufWriteCmd", {
@@ -661,6 +702,7 @@ function M.reword(repo, commit, on_done)
     elseif opened and not written then
       local ab = repo:git({ "rebase", "--abort" }, { user = true })
       if ab.code == 0 then
+        restore_index(repo, saved)
         ui.notify("reword aborted: the message buffer was closed without writing")
       else
         stopped(repo, res, before)
@@ -1110,7 +1152,7 @@ function M.fold_into(repo, commits, squash, on_done)
     end
     -- As rw: the message opens, and closing it without writing aborts.
     local opened, written = false, false
-    local res = rebase(repo, target, todo, {
+    local res, saved = rebase(repo, target, todo, {
       on_edit = function(buf)
         opened = true
         vim.api.nvim_create_autocmd("BufWriteCmd", {
@@ -1131,6 +1173,7 @@ function M.fold_into(repo, commits, squash, on_done)
     elseif opened and not written then
       local ab = repo:git({ "rebase", "--abort" }, { user = true })
       if ab.code == 0 then
+        restore_index(repo, saved)
         ui.notify("squash aborted: the message buffer was closed without writing")
       else
         stopped(repo, res, before)
