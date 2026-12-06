@@ -570,9 +570,9 @@ return {
       at("^M f$")
       vim.cmd("normal =")
       local minus = at("^  -x$")
-      vim.cmd("normal 0*")
+      vim.cmd("silent normal 0*")
       h.eq("  +x", vim.fn.getline("."))
-      vim.cmd("normal 0#")
+      vim.cmd("silent normal 0#")
       h.eq(minus, vim.fn.line("."))
     end,
   },

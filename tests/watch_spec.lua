@@ -119,7 +119,7 @@ return {
       local status_buf = vim.api.nvim_get_current_buf()
       vim.cmd("split a")
       vim.api.nvim_buf_set_lines(0, 0, -1, false, { "changed" })
-      vim.cmd("write")
+      vim.cmd("silent write")
       h.wait(function()
         for _, l in ipairs(h.lines(status_buf)) do
           if l == "M a" then

@@ -14,7 +14,7 @@ return {
     function()
       local dir = h.repo("git commit -q --allow-empty -m c1")
       vim.cmd.cd(dir)
-      vim.cmd("tabonly")
+      vim.cmd("silent! tabonly")
       vim.cmd("tabnew")
       vim.cmd("tabnew")
       vim.cmd("tabfirst")
@@ -33,7 +33,7 @@ return {
         h.eq(first, vim.api.nvim_get_current_tabpage(), switch)
         h.eq(3, #vim.api.nvim_list_tabpages(), switch)
       end
-      vim.cmd("tabonly")
+      vim.cmd("silent! tabonly")
     end,
   },
   {
@@ -102,8 +102,8 @@ return {
   {
     "closing a buffer in the last window shows an empty one, also with a floating window open",
     function()
-      vim.cmd("only")
-      vim.cmd("tabonly")
+      vim.cmd("silent! only")
+      vim.cmd("silent! tabonly")
       vim.cmd("enew")
       local buf = vim.api.nvim_get_current_buf()
       -- Named, since :enew reuses an empty buffer without a name.
