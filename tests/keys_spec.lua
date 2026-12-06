@@ -91,6 +91,13 @@ return {
       h.eq(true, vim.bo[right].modifiable)
       h.eq(right, vim.api.nvim_get_current_buf())
       close_tab()
+      -- On a line of the diff, the right side opens at that line.
+      vim.cmd("normal >")
+      at("^  +3$")
+      vim.cmd("normal dv")
+      wait_diff_tab()
+      h.eq(3, vim.fn.line("."))
+      close_tab()
     end,
   },
   {
@@ -163,6 +170,25 @@ return {
       h.eq({ "1" }, vim.api.nvim_buf_get_lines(left, 0, -1, false))
       h.eq(vim.fs.joinpath(dir, "f"), vim.api.nvim_buf_get_name(right))
       h.eq({ "3" }, vim.api.nvim_buf_get_lines(right, 0, -1, false))
+      close_tab()
+    end,
+  },
+  {
+    "dv on a line of the diff view opens the worktree where that line of HEAD went",
+    function()
+      local dir = h.repo(
+        "seq 1 5 > f && git add f && git commit -qm base && git branch old"
+          .. " && perl -pi -e 's/^4$/four/' f && git commit -qam c2"
+          .. " && perl -pi -e 'print \"0\\n\" if $. == 1' f"
+      )
+      open(dir, { view = "diff", range = "old...HEAD" })
+      at("^M f ")
+      vim.cmd("normal >")
+      at("^  +four$")
+      vim.cmd("normal dv")
+      wait_diff_tab()
+      h.eq("four", vim.fn.getline("."))
+      h.eq(5, vim.fn.line("."))
       close_tab()
     end,
   },

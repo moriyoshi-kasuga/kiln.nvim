@@ -257,6 +257,8 @@ Copying and diffing ~
 		staged one, the parent and the commit for a file of a
 		commit, the two sides of the range in the diff view
 		(the file in the worktree when the right side is HEAD).
+		On a line of a diff, the cursor goes to that line of
+		the right side, as with `<CR>`.
 		Untracked and unmerged files are refused. A worktree
 		side is the file itself and can be edited. The index
 		side can be edited too: writing it stages what it

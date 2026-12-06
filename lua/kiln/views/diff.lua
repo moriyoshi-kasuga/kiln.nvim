@@ -425,6 +425,19 @@ function Diff:parts(ctx)
   return { from = from, to = r.right, label = range_text(r), picks = picks }
 end
 
+---Where line `lnum` of `path` in HEAD is in the worktree, which uncommitted
+---changes may have moved it in. Inside kiln.async.run.
+---@param path string
+---@param lnum integer
+---@return integer
+function Diff:worktree_lnum(path, lnum)
+  local args = vim.list_extend({ "diff" }, git.DIFF_FLAGS)
+  vim.list_extend(args, { "-U0", "HEAD", "--", path })
+  local res = self.repo:git(args, { read = true, diff = true })
+  local file = res.code == 0 and parse.diff(res.stdout)[1]
+  return file and parse.map_lnum(file.hunks, lnum) or lnum
+end
+
 ---Open the file as it is on the right side of the range: the file in the
 ---worktree when that is HEAD. On a diff line the cursor goes to that line.
 ---@param ctx kiln.Ctx
@@ -450,16 +463,7 @@ function Diff:open(ctx)
     local path = vim.fs.joinpath(self.repo.root, d.path)
     local origin = self.origin_win
     async.run(function()
-      if lnum then
-        -- The line is a line of HEAD; uncommitted changes may have moved it.
-        local args = vim.list_extend({ "diff" }, git.DIFF_FLAGS)
-        vim.list_extend(args, { "-U0", "HEAD", "--", d.path })
-        local res = self.repo:git(args, { read = true, diff = true })
-        local file = res.code == 0 and parse.diff(res.stdout)[1]
-        if file then
-          lnum = parse.map_lnum(file.hunks, lnum)
-        end
-      end
+      lnum = lnum and self:worktree_lnum(d.path, lnum)
       ui.open_target({ path = path, lnum = lnum }, origin, ctx._kind)
     end)
   else

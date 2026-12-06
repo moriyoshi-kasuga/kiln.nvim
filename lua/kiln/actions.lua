@@ -1,6 +1,7 @@
 -- Built-in actions. Each takes the same `ctx` that user functions receive,
 -- so user mappings can call them, e.g. `require("kiln.actions").stage(ctx)`.
 local mappings = require("kiln.mappings")
+local parse = require("kiln.parse")
 local ui = require("kiln.ui")
 
 local M = {}
@@ -1304,6 +1305,8 @@ function M.diff_split(ctx)
   local view = ctx._view
   local n = view.nodes[ctx.range[1]]
   local left, right ---@type kiln.DiffSide?, kiln.DiffSide?
+  -- On a diff line, the right side opens at that line, as <CR> opens it.
+  local lnum = n and n.hunk and parse.new_side_lnum(n.hunk, n.index) ---@type integer|fun(): integer?|nil
   local c = n and n.commit
   local file = n and n.file
   if c and file then
@@ -1318,6 +1321,12 @@ function M.diff_split(ctx)
     left = { rev = from, label = label, path = n.diff.old_path or n.diff.path }
     right = r.right == "HEAD" and { worktree = true, path = n.diff.path }
       or { rev = r.right, path = n.diff.path }
+    local head_lnum = lnum
+    if r.right == "HEAD" and head_lnum then
+      lnum = function()
+        return dv:worktree_lnum(n.diff.path, head_lnum --[[@as integer]])
+      end
+    end
   elseif n and n.file and n.section then
     local f = n.file
     if f.section == "unstaged" then
@@ -1340,7 +1349,7 @@ function M.diff_split(ctx)
     ui.notify("no file under the cursor")
     return
   end
-  require("kiln.diffsplit").open(view.repo, left, right)
+  require("kiln.diffsplit").open(view.repo, left, right, lnum)
 end
 
 ---Stop the git commands kiln runs in the repository of the view.

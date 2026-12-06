@@ -219,12 +219,14 @@ local function load(repo, side)
   return buf
 end
 
----Open `left` and `right` side by side in a new tab, the cursor on the right.
+---Open `left` and `right` side by side in a new tab, the cursor on the right,
+---at line `lnum` of it when given.
 ---Inside kiln.async.run.
 ---@param repo kiln.Repo
 ---@param left kiln.DiffSide
 ---@param right kiln.DiffSide
-local function show(repo, left, right)
+---@param lnum? integer
+local function show(repo, left, right, lnum)
   local lbuf = load(repo, left)
   local rbuf = load(repo, right)
   if lbuf == rbuf then
@@ -242,15 +244,25 @@ local function show(repo, left, right)
   if vim.api.nvim_buf_is_valid(placeholder) and placeholder ~= lbuf and placeholder ~= rbuf then
     vim.api.nvim_buf_delete(placeholder, { force = true })
   end
+  if lnum then
+    local last = vim.api.nvim_buf_line_count(rbuf)
+    vim.api.nvim_win_set_cursor(0, { math.min(math.max(lnum, 1), last), 0 })
+  end
 end
 
----Open `left` and `right` side by side in a new tab, the cursor on the right.
+---Open `left` and `right` side by side in a new tab, the cursor on the right,
+---at line `lnum` of it when given. A function for `lnum` is called first,
+---inside kiln.async.run, to find the line.
 ---@param repo kiln.Repo
 ---@param left kiln.DiffSide
 ---@param right kiln.DiffSide
-function M.open(repo, left, right)
+---@param lnum? integer|fun(): integer?
+function M.open(repo, left, right, lnum)
   async.run(function()
-    show(repo, left, right)
+    if type(lnum) == "function" then
+      lnum = lnum()
+    end
+    show(repo, left, right, lnum --[[@as integer?]])
   end)
 end
 
