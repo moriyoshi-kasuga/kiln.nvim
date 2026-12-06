@@ -389,27 +389,16 @@ function Branch:collapse(ctx)
   end)
 end
 
----@param ctx kiln.Ctx
-function Branch:toggle(ctx)
-  local item = ctx._items[1]
-  if not item then
-    return
-  end
+---Whether toggling `item` expands it (kiln.actions.toggle).
+---@param item table
+---@return boolean
+function Branch:opens(item)
   if item.kind == "section" then
-    if self.folded[item.section] then
-      self:expand(ctx)
-    else
-      self:collapse(ctx)
-    end
+    return self.folded[item.section] == true
   elseif item.kind == "branch" then
-    if self.expanded[branch_id(item.branch.ref)] then
-      self:collapse(ctx)
-    else
-      self:expand(ctx)
-    end
-  else
-    commits.toggle(self, item)
+    return not self.expanded[branch_id(item.branch.ref)]
   end
+  return commits.opens(self, item)
 end
 
 ---Open the file of a commit under the cursor. A branch line opens its log

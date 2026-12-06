@@ -125,6 +125,12 @@ return {
       vim.cmd("normal 3G")
       vim.api.nvim_feedkeys("=", "mx", false)
       h.eq(false, vim.tbl_contains(h.lines(), "  M f"))
+      -- = over a selection toggles every commit, not only the first.
+      vim.cmd("normal 3GVj=")
+      h.wait(function()
+        return vim.tbl_contains(h.lines(), "  body 2")
+      end, "both expanded")
+      assert(vim.tbl_contains(h.lines(), "  body 3"))
       require("kiln").setup({})
     end,
   },

@@ -314,13 +314,11 @@ function Log:collapse(ctx)
   commits.collapse(self, ctx._items)
 end
 
----Expand what is closed and close what is open.
----@param ctx kiln.Ctx
-function Log:toggle(ctx)
-  local item = ctx._items[1]
-  if item then
-    commits.toggle(self, item)
-  end
+---Whether toggling `item` expands it (kiln.actions.toggle).
+---@param item kiln.CommitItem
+---@return boolean
+function Log:opens(item)
+  return commits.opens(self, item)
 end
 
 ---@param ctx kiln.Ctx

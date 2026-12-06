@@ -178,9 +178,9 @@ The bracket keys below take a count, as the motions of Vim do.
 		files of a commit, the diff of a file, the commits of a
 		branch. On a heading of files, they act on every file
 		of the section; on a heading of commits or branches,
-		they fold the section. `=` toggles as in fugitive;
-		`<Tab>` is left to Vim, since most terminals send it
-		for |CTRL-I|.
+		they fold the section. `=` toggles as in fugitive,
+		each item of a selection on its own; `<Tab>` is left
+		to Vim, since most terminals send it for |CTRL-I|.
 `]c`  `[c`	Next or previous hunk.
 `]m`  `[m`  `]/`  `[/`
 		Next or previous file, as in fugitive ("m" and "/"

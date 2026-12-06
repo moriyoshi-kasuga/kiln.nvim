@@ -842,38 +842,28 @@ function Status:expand(ctx)
   end
 end
 
----Expand closed files and close open ones. On a section heading every file of
----the section is expanded, or collapsed when all of them already are.
----@param ctx kiln.Ctx
-function Status:toggle(ctx)
-  local item = ctx._items[1]
-  if not item then
-    return
-  elseif item.commit then
-    commits.toggle(self, item)
-    return
-  end
-  local open
-  if item.foldable then
-    open = self.folded[item.section] == true
+---Whether toggling `item` expands it (kiln.actions.toggle): a closed file.
+---On a section heading every file of the section is expanded, or collapsed
+---when all of them already are.
+---@param item table
+---@return boolean
+function Status:opens(item)
+  if item.commit then
+    return commits.opens(self, item)
+  elseif item.foldable then
+    return self.folded[item.section] == true
   elseif item.kind == "section" then
-    open = false
     -- Only the files listed: the counted rest never expands.
     for _, f in ipairs(vim.list_slice(item.files, 1, config.options.status.max_files)) do
       if not self.expanded[file_id(f.section, f.path)] then
-        open = true
+        return true
       end
     end
+    return false
   elseif item.kind == "file" then
-    open = not self.expanded[file_id(item.section, item.path)]
-  else
-    open = false -- inside a diff: close its file
+    return not self.expanded[file_id(item.section, item.path)]
   end
-  if open then
-    self:expand(ctx)
-  else
-    self:collapse(ctx)
-  end
+  return false -- inside a diff: close its file
 end
 
 ---@param ctx kiln.Ctx

@@ -389,35 +389,25 @@ function Diff:collapse(ctx)
   end
 end
 
----On the Files heading every file is expanded, or collapsed when all of them
----already are.
----@param ctx kiln.Ctx
-function Diff:toggle(ctx)
-  local item = ctx._items[1]
-  if not item then
-    return
-  end
-  local open
+---Whether toggling `item` expands it (kiln.actions.toggle). On the Files
+---heading every file is expanded, or collapsed when all of them already are.
+---@param item table
+---@return boolean
+function Diff:opens(item)
   if item.kind == "section" then
     if item.section == "commits" then
-      open = self.folded.commits == true
-    else
-      open = false
-      for _, d in ipairs(self.files) do
-        open = open or not self.expanded[file_id(d.path)]
+      return self.folded.commits == true
+    end
+    for _, d in ipairs(self.files) do
+      if not self.expanded[file_id(d.path)] then
+        return true
       end
     end
+    return false
   elseif item.kind ~= "range_file" then
-    commits.toggle(self, item)
-    return
-  else
-    open = not item.in_diff and not self.expanded[file_id(item.diff.path)]
+    return commits.opens(self, item)
   end
-  if open then
-    self:expand(ctx)
-  else
-    self:collapse(ctx)
-  end
+  return not item.in_diff and not self.expanded[file_id(item.diff.path)]
 end
 
 ---The parts of the files of the range under the cursor or selected, with the

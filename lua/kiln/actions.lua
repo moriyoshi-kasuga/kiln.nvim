@@ -156,9 +156,29 @@ function M.collapse(ctx)
   call(ctx, "collapse", ctx)
 end
 
+---Expand what is closed and close what is open, each item of a selection on
+---its own, as fugitive's = does.
 ---@param ctx kiln.Ctx
 function M.toggle(ctx)
-  call(ctx, "toggle", ctx)
+  local view = ctx._view --[[@as table]]
+  if type(view.opens) ~= "function" then
+    call(ctx, "toggle", ctx)
+    return
+  end
+  local open, close = {}, {}
+  for _, item in ipairs(ctx._items) do
+    table.insert(view:opens(item) and open or close, item)
+  end
+  -- The same ctx with only some of the items.
+  local function with(items)
+    return setmetatable({ _items = items }, { __index = ctx })
+  end
+  if #close > 0 then
+    view:collapse(with(close))
+  end
+  if #open > 0 then
+    view:expand(with(open))
+  end
 end
 
 local function is_hunk(n)

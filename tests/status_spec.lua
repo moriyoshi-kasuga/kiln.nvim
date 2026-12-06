@@ -891,6 +891,17 @@ return {
       h.wait(function()
         return find("^  @@") == nil
       end, "section collapsed")
+      -- Over a selection, each file toggles on its own: a.txt opens while
+      -- n.txt, open, closes.
+      vim.api.nvim_win_set_cursor(0, { find("^M n.txt"), 0 })
+      press("=")
+      wait_line("^  @@ %-1,6")
+      vim.api.nvim_win_set_cursor(0, { find("^M a.txt"), 0 })
+      vim.cmd("normal V" .. (find("^M n.txt") - find("^M a.txt")) .. "j=")
+      wait_line("^  @@ %-1 %+1,2")
+      h.wait(function()
+        return find("^  @@ %-1,6") == nil
+      end, "n.txt collapsed")
       require("kiln").setup({})
     end,
   },

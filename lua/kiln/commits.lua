@@ -372,21 +372,16 @@ function M.collapse(owner, items)
   end)
 end
 
----Expand the item when it is closed, close it otherwise.
+---Whether toggling the item expands it: it is closed. A line of an open
+---diff closes it.
 ---@param owner kiln.CommitOwner
 ---@param item kiln.CommitItem
-function M.toggle(owner, item)
-  local open
+---@return boolean
+function M.opens(owner, item)
   if item.kind == "commit_file" then
-    open = not item.in_diff and not owner.expanded[file_id(item.hash, item.path)]
-  else
-    open = not owner.expanded[commit_id(item.hash)]
+    return not item.in_diff and not owner.expanded[file_id(item.hash, item.path)]
   end
-  if open then
-    M.expand(owner, { item })
-  else
-    M.collapse(owner, { item })
-  end
+  return not owner.expanded[commit_id(item.hash)]
 end
 
 ---Open a file as it was in the commit of the item.
