@@ -404,7 +404,9 @@ function M.open(owner, item, kind)
   M.show_file(owner, item.hash, item.commit.short, item.path, item.lnum, kind)
 end
 
----Open `path` as it is in revision `rev`, in a read-only buffer.
+---Open `path` as it is in revision `rev`, in a read-only buffer. A buffer
+---already open for it is filled again, since a revision such as a branch
+---may have moved.
 ---@param owner kiln.View
 ---@param rev string
 ---@param label string short name of the revision for the buffer name
@@ -412,12 +414,7 @@ end
 ---@param lnum? integer
 ---@param kind? kiln.Kind
 function M.show_file(owner, rev, label, path, lnum, kind)
-  local name = ("kiln://show/%s:%s"):format(label, path)
-  local existing = ui.buf_named(name)
-  if existing then
-    ui.open_target({ buf = existing, lnum = lnum }, owner.origin_win, kind)
-    return
-  end
+  local name = ui.show_name(owner.repo.root, label, path)
   local origin = owner.origin_win
   async.run(function()
     local res = owner.repo:git({ "show", rev .. ":" .. path }, { read = true })
@@ -425,18 +422,25 @@ function M.show_file(owner, rev, label, path, lnum, kind)
       ui.notify(git.summary(res), vim.log.levels.ERROR)
       return
     end
-    local buf = vim.api.nvim_create_buf(false, true)
-    vim.api.nvim_buf_set_name(buf, name)
-    require("kiln.repo").mark(buf, owner.repo.root)
+    local buf = ui.buf_named(name)
+    if not buf then
+      buf = vim.api.nvim_create_buf(false, true)
+      vim.api.nvim_buf_set_name(buf, name)
+      require("kiln.repo").mark(buf, owner.repo.root)
+      vim.bo[buf].bufhidden = "wipe"
+      local ft = vim.filetype.match({ filename = path, buf = buf })
+      if ft then
+        vim.bo[buf].filetype = ft
+      end
+    end
     local text = res.stdout:gsub("\n$", "")
+    -- Not readonly while it is filled again, which would warn W10.
+    vim.bo[buf].readonly = false
+    vim.bo[buf].modifiable = true
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, vim.split(text, "\n", { plain = true }))
+    vim.bo[buf].modified = false
     vim.bo[buf].modifiable = false
     vim.bo[buf].readonly = true
-    vim.bo[buf].bufhidden = "wipe"
-    local ft = vim.filetype.match({ filename = path, buf = buf })
-    if ft then
-      vim.bo[buf].filetype = ft
-    end
     ui.open_target({ buf = buf, lnum = lnum }, origin, kind)
   end)
 end

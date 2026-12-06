@@ -114,10 +114,39 @@ return {
       vim.api.nvim_win_set_cursor(0, { 12, 0 })
       vim.api.nvim_feedkeys(vim.keycode("<CR>"), "mx", false)
       h.wait(function()
-        return vim.api.nvim_buf_get_name(0):find("kiln://show/topic:f", 1, true) ~= nil
+        return vim.api.nvim_buf_get_name(0):find("//topic:f", 1, true) ~= nil
       end, "file opened")
       h.eq(3, vim.fn.line("."))
       h.eq("three", vim.fn.getline("."))
+    end,
+  },
+  {
+    "a file opened at a revision shows it from its own repository, as the revision is now",
+    function()
+      local commits = require("kiln.commits")
+      local function show(dir)
+        local owner =
+          { repo = require("kiln.repo").get(dir), origin_win = vim.api.nvim_get_current_win() }
+        local before = vim.api.nvim_get_current_buf()
+        commits.show_file(owner, "topic", "topic", "f", 1, "replace")
+        h.wait(function()
+          return vim.api.nvim_get_current_buf() ~= before
+        end, "file opened")
+        return vim.api.nvim_buf_get_lines(0, 0, -1, false)
+      end
+      local setup = "git commit -q --allow-empty -m c && git checkout -qb topic"
+      local a = h.repo(setup .. " && echo a > f && git add f && git commit -qm a")
+      local b = h.repo(setup .. " && echo b > f && git add f && git commit -qm b")
+      vim.cmd("enew")
+      h.eq({ "a" }, show(a))
+      vim.cmd("vsplit")
+      h.eq({ "b" }, show(b))
+      -- topic moves while its f is still shown.
+      h.sh(a, "echo a2 > f && git commit -qam a2")
+      vim.cmd("split")
+      vim.cmd("enew")
+      h.eq({ "a2" }, show(a))
+      vim.cmd("only")
     end,
   },
   {

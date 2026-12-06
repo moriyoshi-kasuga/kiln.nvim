@@ -257,6 +257,17 @@ function M.take_name(buf, name)
   vim.api.nvim_buf_set_name(buf, name)
 end
 
+---The name of the buffer that shows `path` as it is in `label`, such as a
+---commit or the index, in the repository at `root`. The root keeps apart
+---the same file of two repositories, as fugitive's names do.
+---@param root string
+---@param label string
+---@param path string
+---@return string
+function M.show_name(root, label, path)
+  return ("kiln://show/%s//%s:%s"):format(root, label, path)
+end
+
 ---The buffer named exactly `name`, if any. Unlike vim.fn.bufnr(), a name
 ---that only contains `name`, or matches it as a file pattern, is not taken.
 ---@param name string

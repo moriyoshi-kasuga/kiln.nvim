@@ -86,7 +86,7 @@ return {
       vim.cmd("normal dv")
       local left, right = wait_diff_tab()
       h.eq({ "1", "2" }, vim.api.nvim_buf_get_lines(left, 0, -1, false))
-      h.eq("kiln://show/index:f", vim.api.nvim_buf_get_name(left))
+      h.eq(("kiln://show/%s//index:f"):format(dir), vim.api.nvim_buf_get_name(left))
       h.eq(vim.fs.joinpath(dir, "f"), vim.api.nvim_buf_get_name(right))
       h.eq(true, vim.bo[right].modifiable)
       h.eq(right, vim.api.nvim_get_current_buf())
@@ -112,13 +112,13 @@ return {
         return vim.api.nvim_get_current_tabpage() ~= view
           and #diff_wins() == 2
           and vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(diff_wins()[1]))
-            == "kiln://show/index:a.c"
+            == ("kiln://show/%s//index:a.c"):format(dir)
       end, "diff tab of a.c")
       h.eq(
         { "c" },
         vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(diff_wins()[1]), 0, -1, false)
       )
-      h.eq("kiln://show/index:a.cpp", vim.api.nvim_buf_get_name(cpp))
+      h.eq(("kiln://show/%s//index:a.cpp"):format(dir), vim.api.nvim_buf_get_name(cpp))
       h.eq({ "cpp" }, vim.api.nvim_buf_get_lines(cpp, 0, -1, false))
       close_tab()
       close_tab()
@@ -396,7 +396,7 @@ return {
       local file = vim.api.nvim_get_current_buf()
       vim.cmd("Kiln diffsplit")
       local left, right = wait_diff_tab()
-      h.eq("kiln://show/index:d/f", vim.api.nvim_buf_get_name(left))
+      h.eq(("kiln://show/%s//index:d/f"):format(dir), vim.api.nvim_buf_get_name(left))
       h.eq({ "3" }, vim.api.nvim_buf_get_lines(left, 0, -1, false))
       h.eq("acwrite", vim.bo[left].buftype)
       h.eq(file, right)
@@ -405,7 +405,7 @@ return {
       vim.api.nvim_set_current_buf(file)
       vim.cmd("Kiln diffsplit HEAD~")
       left, right = wait_diff_tab()
-      h.eq("kiln://show/HEAD~:d/f", vim.api.nvim_buf_get_name(left))
+      h.eq(("kiln://show/%s//HEAD~:d/f"):format(dir), vim.api.nvim_buf_get_name(left))
       h.eq({ "1" }, vim.api.nvim_buf_get_lines(left, 0, -1, false))
       h.eq(false, vim.bo[left].modifiable)
       h.eq(file, right)

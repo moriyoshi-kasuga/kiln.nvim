@@ -80,7 +80,8 @@ end
 ---@param fileformat? "unix"|"dos" the line endings to write back
 ---@return integer
 local function scratch(repo, side, lines, editable, fileformat)
-  local name = ("kiln://show/%s:%s"):format(side.label or side.rev, side.path)
+  -- A side git holds has a revision; only the worktree side has none.
+  local name = ui.show_name(repo.root, side.label or side.rev --[[@as string]], side.path)
   local buf = ui.buf_named(name)
   if not buf then
     buf = vim.api.nvim_create_buf(false, true)
