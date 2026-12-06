@@ -854,6 +854,17 @@ return {
       h.eq("Unstaged (2)", vim.api.nvim_get_current_line())
       vim.cmd("normal [[")
       h.eq("Untracked (1)", vim.api.nvim_get_current_line())
+      -- A count goes that many, or as far as there are.
+      vim.cmd("normal gg3]c")
+      assert(vim.startswith(vim.api.nvim_get_current_line(), "  @@ -12,7"))
+      vim.cmd("normal 2[c")
+      assert(vim.startswith(vim.api.nvim_get_current_line(), "  @@ -1 +1,2 @@"))
+      vim.cmd("normal 9]c")
+      assert(vim.startswith(vim.api.nvim_get_current_line(), "  @@ -0,0"))
+      vim.cmd("normal gg2]m")
+      h.eq("M a.txt", vim.api.nvim_get_current_line())
+      vim.cmd("normal gg3]]")
+      h.eq("Staged (1)", vim.api.nvim_get_current_line())
     end,
   },
   {

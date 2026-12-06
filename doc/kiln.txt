@@ -172,6 +172,8 @@ modified. For the keys of a prefix in which-key.nvim, see |kiln-which-key|.
 
 Moving and opening ~
 
+The bracket keys below take a count, as the motions of Vim do.
+
 `>`  `<`  `=`	Show, hide or toggle what is under the cursor: the
 		files of a commit, the diff of a file, the commits of a
 		branch. On a heading of files, they act on every file

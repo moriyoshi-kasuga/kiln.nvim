@@ -169,26 +169,26 @@ local function is_file(n)
   return n.kind == "file" or n.kind == "commit_file" or n.kind == "range_file"
 end
 
----Jump between hunk headers. Normal mode jumps from the cursor; in visual
----mode it starts from the end (or start) of the selection.
+---Jump between hunk headers, [count] of them. Normal mode jumps from the
+---cursor; in visual mode it starts from the end (or start) of the selection.
 ---@param ctx kiln.Ctx
 function M.next_hunk(ctx)
-  ctx._view:jump(is_hunk, 1, ctx.range[2])
+  ctx._view:jump(is_hunk, 1, ctx.range[2], ctx._count)
 end
 
 ---@param ctx kiln.Ctx
 function M.prev_hunk(ctx)
-  ctx._view:jump(is_hunk, -1, ctx.range[1])
+  ctx._view:jump(is_hunk, -1, ctx.range[1], ctx._count)
 end
 
 ---@param ctx kiln.Ctx
 function M.next_file(ctx)
-  ctx._view:jump(is_file, 1, ctx.range[2])
+  ctx._view:jump(is_file, 1, ctx.range[2], ctx._count)
 end
 
 ---@param ctx kiln.Ctx
 function M.prev_file(ctx)
-  ctx._view:jump(is_file, -1, ctx.range[1])
+  ctx._view:jump(is_file, -1, ctx.range[1], ctx._count)
 end
 
 local function is_section(n)
@@ -198,12 +198,12 @@ end
 ---Jump between section headings (Unstaged, Staged and so on).
 ---@param ctx kiln.Ctx
 function M.next_section(ctx)
-  ctx._view:jump(is_section, 1, ctx.range[2])
+  ctx._view:jump(is_section, 1, ctx.range[2], ctx._count)
 end
 
 ---@param ctx kiln.Ctx
 function M.prev_section(ctx)
-  ctx._view:jump(is_section, -1, ctx.range[1])
+  ctx._view:jump(is_section, -1, ctx.range[1], ctx._count)
 end
 
 ---The last line of each section, in order: the last line with a node before

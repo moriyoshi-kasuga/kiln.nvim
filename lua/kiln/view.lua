@@ -195,28 +195,35 @@ function View:find_line(pred)
 end
 
 ---Move the cursor to the next (`dir` 1) or previous (`dir` -1) line whose node
----matches `pred`. Stays put when there is none.
+---matches `pred`, or the `count`th of them. With fewer, it goes to the last
+---one there is, as Vim's ]c does, and stays put when there is none.
 ---@param pred fun(node: kiln.Node): boolean
 ---@param dir 1|-1
 ---@param from? integer line to start from (the cursor by default)
+---@param count? integer how many to go (1 by default)
 ---@return boolean moved
-function View:jump(pred, dir, from)
+function View:jump(pred, dir, from, count)
   local win = self:win()
   if not win then
     return false
   end
   local lnum = from or vim.api.nvim_win_get_cursor(win)[1]
   local last = vim.api.nvim_buf_line_count(self.buf)
+  local left = math.max(count or 1, 1)
+  local found ---@type integer?
   local l = lnum + dir
-  while l >= 1 and l <= last do
+  while left > 0 and l >= 1 and l <= last do
     local n = self.nodes[l]
     if n and pred(n) then
-      vim.api.nvim_win_set_cursor(win, { l, 0 })
-      return true
+      found, left = l, left - 1
     end
     l = l + dir
   end
-  return false
+  if not found then
+    return false
+  end
+  vim.api.nvim_win_set_cursor(win, { found, 0 })
+  return true
 end
 
 ---Replace the buffer contents with `lines`.
