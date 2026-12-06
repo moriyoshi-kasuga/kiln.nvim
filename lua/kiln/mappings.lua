@@ -18,6 +18,17 @@ end
 -- Actions that never wait for a stale view.
 local IMMEDIATE = { close = true, help = true, stop = true }
 
+-- Actions that only move the cursor. In visual mode they move it as the
+-- motions of Vim do, from the cursor, and the selection extends to it.
+local MOTIONS = {
+  next_hunk = true,
+  prev_hunk = true,
+  next_file = true,
+  prev_file = true,
+  next_section = true,
+  prev_section = true,
+}
+
 -- How long a key waits for a stale view before acting on what it shows.
 local WAIT_MS = 3000
 local POLL_MS = 15
@@ -103,12 +114,19 @@ function M.attach(buf, view, make_ctx, ready, line_id)
     if vim.list_contains(m.modes, "x") then
       vim.keymap.set("x", m.lhs, function()
         local a, b = vim.fn.line("v"), vim.fn.line(".")
-        vim.cmd("normal! \27")
         last_id = line_id(b)
         local fn = resolve(m.action)
-        if fn then
-          fn(make_ctx("v", math.min(a, b), math.max(a, b)))
+        if not fn then
+          return
+        elseif MOTIONS[m.action] then
+          -- Still in visual mode: moving the cursor extends the selection.
+          local ctx = make_ctx("n", b, b)
+          ctx._count = vim.v.count
+          fn(ctx)
+          return
         end
+        vim.cmd("normal! \27")
+        fn(make_ctx("v", math.min(a, b), math.max(a, b)))
       end, opts)
     end
   end

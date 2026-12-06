@@ -865,6 +865,17 @@ return {
       h.eq("M a.txt", vim.api.nvim_get_current_line())
       vim.cmd("normal gg3]]")
       h.eq("Staged (1)", vim.api.nvim_get_current_line())
+      -- In visual mode they extend the selection, as the motions of Vim do.
+      local from = find("^Unstaged")
+      vim.api.nvim_win_set_cursor(0, { from, 0 })
+      local function selection()
+        return { vim.fn.mode(), vim.fn.line("v"), vim.fn.line(".") }
+      end
+      vim.cmd("normal V2]c")
+      h.eq({ "V", from, find("^  @@ %-1,6") }, selection())
+      vim.cmd("normal o[[")
+      h.eq({ "V", find("^  @@ %-1,6"), find("^Untracked") }, selection())
+      vim.cmd("normal! \27")
     end,
   },
   {

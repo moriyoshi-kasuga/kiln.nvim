@@ -189,8 +189,8 @@ local function is_file(n)
   return n.kind == "file" or n.kind == "commit_file" or n.kind == "range_file"
 end
 
----Jump between hunk headers, [count] of them. Normal mode jumps from the
----cursor; in visual mode it starts from the end (or start) of the selection.
+---Jump between hunk headers, [count] of them, from the cursor. In visual mode
+---the selection extends to it (kiln.mappings).
 ---@param ctx kiln.Ctx
 function M.next_hunk(ctx)
   ctx._view:jump(is_hunk, 1, ctx.range[2], ctx._count)
