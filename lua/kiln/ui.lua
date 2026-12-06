@@ -175,6 +175,19 @@ end
 ---@field buf? integer the buffer it replaced there
 ---@field tab? integer the tab page it was opened from with "tab"
 
+---Whether another window than a floating one is open, in any tab page: the
+---one that is not cannot be closed while it is the last.
+---@return boolean
+local function other_windows()
+  local n = 0
+  for _, win in ipairs(vim.api.nvim_list_wins()) do
+    if vim.api.nvim_win_get_config(win).relative == "" then
+      n = n + 1
+    end
+  end
+  return n > 1
+end
+
 ---Close the windows that show `buf`. The window it was opened in with
 ---"replace" shows the buffer it replaced again; the last window shows an
 ---empty buffer instead of failing to close. When the tab page it was opened
@@ -189,7 +202,7 @@ function M.close_buf(buf, back)
     local prev = win == back.win and back.buf
     if prev and prev ~= buf and vim.api.nvim_buf_is_valid(prev) then
       vim.api.nvim_win_set_buf(win, prev)
-    elseif #vim.api.nvim_list_wins() > 1 then
+    elseif other_windows() then
       vim.api.nvim_win_close(win, false)
     else
       vim.api.nvim_win_call(win, function()
@@ -215,7 +228,7 @@ end
 function M.quit_buf(buf, tab)
   local cur_tab = vim.api.nvim_get_current_tabpage()
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
-    if #vim.api.nvim_list_wins() > 1 then
+    if other_windows() then
       vim.api.nvim_win_close(win, false)
     else
       vim.api.nvim_set_current_win(win)

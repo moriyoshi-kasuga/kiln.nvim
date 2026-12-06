@@ -70,27 +70,51 @@ return {
     end,
   },
   {
-    "gq in the last window quits Neovim, as :quit does",
+    "gq in the last window quits Neovim, as :quit does, also with a floating window open",
     function()
       local dir = h.repo("git commit -q --allow-empty -m c1")
       local root = vim.fs.dirname(vim.fs.dirname(debug.getinfo(1, "S").source:sub(2)))
-      local script = ([[
-        vim.opt.runtimepath:prepend(%q)
-        vim.cmd.runtime("plugin/kiln.lua")
-        require("kiln").open({ view = "status", kind = "replace" })
-        vim.wait(5000, function()
-          return (vim.api.nvim_buf_get_lines(0, 0, 1, false)[1] or ""):find("^Head:") ~= nil
-        end, 10)
-        vim.cmd("normal gq")
-        vim.wait(5000, function() return false end)
-        os.exit(1)
-      ]]):format(root)
-      local file = vim.fn.tempname() .. ".lua"
-      vim.fn.writefile(vim.split(script, "\n"), file)
-      local res = vim
-        .system({ vim.v.progpath, "--headless", "--clean", "-c", "luafile " .. file }, { cwd = dir })
-        :wait(10000)
-      h.eq(0, res.code)
+      for _, float in ipairs({ false, true }) do
+        local script = ([[
+          vim.opt.runtimepath:prepend(%q)
+          vim.cmd.runtime("plugin/kiln.lua")
+          require("kiln").open({ view = "status", kind = "replace" })
+          vim.wait(5000, function()
+            return (vim.api.nvim_buf_get_lines(0, 0, 1, false)[1] or ""):find("^Head:") ~= nil
+          end, 10)
+          if %s then
+            local opts = { relative = "editor", row = 0, col = 0, width = 10, height = 1 }
+            vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), false, opts)
+          end
+          vim.cmd("normal gq")
+          vim.wait(5000, function() return false end)
+          os.exit(1)
+        ]]):format(root, tostring(float))
+        local file = vim.fn.tempname() .. ".lua"
+        vim.fn.writefile(vim.split(script, "\n"), file)
+        local res = vim
+          .system({ vim.v.progpath, "--headless", "--clean", "-c", "luafile " .. file }, { cwd = dir })
+          :wait(10000)
+        h.eq(0, res.code, float and "with a float" or "without a float")
+      end
+    end,
+  },
+  {
+    "closing a buffer in the last window shows an empty one, also with a floating window open",
+    function()
+      vim.cmd("only")
+      vim.cmd("tabonly")
+      vim.cmd("enew")
+      local buf = vim.api.nvim_get_current_buf()
+      -- Named, since :enew reuses an empty buffer without a name.
+      vim.bo[buf].buftype = "nofile"
+      vim.api.nvim_buf_set_name(buf, "kiln-test-close")
+      local opts = { relative = "editor", row = 0, col = 0, width = 10, height = 1 }
+      local float = vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), false, opts)
+      require("kiln.ui").close_buf(buf)
+      vim.api.nvim_win_close(float, true)
+      h.eq(1, #vim.api.nvim_list_wins())
+      assert(vim.api.nvim_get_current_buf() ~= buf, "the buffer is still shown")
     end,
   },
   {
