@@ -82,12 +82,12 @@ function M.expand(args, quoted, get_root)
   for i, a in ipairs(args) do
     if not quoted[i] and (a == "%" or a:match("^%%:[%w~.:]+$")) then
       local mods = a:sub(2)
-      local name = vim.fn.expand("%")
-      if name == "" or vim.bo.buftype ~= "" then
+      local name = require("kiln.repo").current_file()
+      if not name then
         return nil, "no file name for " .. a
       end
       if mods:find(":[p~.]") then
-        a = vim.fn.expand(a)
+        a = vim.fn.fnamemodify(name, mods)
       else
         local root, err = get_root()
         if not root then

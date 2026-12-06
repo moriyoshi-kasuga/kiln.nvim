@@ -50,6 +50,22 @@ local function toplevel(dir)
   return vim.fs.normalize(vim.trim(res.stdout))
 end
 
+---The file that `%` names in the current buffer, as an absolute path: the
+---file of a normal buffer, or for a file kiln shows at a revision, that file
+---in the worktree, as fugitive takes it. Nil for the other buffers, such as
+---the views.
+---@return string?
+function M.current_file()
+  if vim.bo.buftype == "" then
+    local name = vim.api.nvim_buf_get_name(0)
+    return name ~= "" and name or nil
+  end
+  local path, root = vim.b.kiln_path, vim.b.kiln_root
+  if type(path) == "string" and type(root) == "string" then
+    return vim.fs.joinpath(root, path)
+  end
+end
+
 ---Mark `buf`, a buffer of kiln, as belonging to the repository at `root`.
 ---@param buf integer
 ---@param root string

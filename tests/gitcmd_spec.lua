@@ -373,6 +373,11 @@ return {
       vim.cmd("enew")
       _, err = gitcmd.expand({ "%" }, {}, root)
       h.eq("no file name for %", err)
+      -- A file kiln shows at a revision names that file.
+      vim.bo.buftype = "nofile"
+      vim.b.kiln_root = root()
+      vim.b.kiln_path = "d/f"
+      h.eq({ "d/f", "d" }, gitcmd.expand({ "%", "%:h" }, {}, root))
     end,
   },
   {

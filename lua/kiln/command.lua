@@ -80,7 +80,15 @@ function M.run(args, raw)
     local paths = {}
     for _, p in ipairs(log_args.paths) do
       -- "%" and "#" name the current and alternate file, as in other commands.
-      local abs = p:match("^[%%#]") and vim.fn.expand(p .. ":p") or vim.fn.fnamemodify(p, ":p")
+      local abs
+      if p:match("^%%") then
+        local file = require("kiln.repo").current_file()
+        abs = file and vim.fn.fnamemodify(file, p:sub(2) .. ":p") or ""
+      elseif p:match("^#") then
+        abs = vim.fn.expand(p .. ":p")
+      else
+        abs = vim.fn.fnamemodify(p, ":p")
+      end
       if abs == "" then
         vim.notify("kiln: no file name for " .. p, vim.log.levels.ERROR)
         return

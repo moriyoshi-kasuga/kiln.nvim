@@ -87,6 +87,7 @@ local function scratch(repo, side, lines, editable, fileformat)
     buf = vim.api.nvim_create_buf(false, true)
     vim.api.nvim_buf_set_name(buf, name)
     require("kiln.repo").mark(buf, repo.root)
+    vim.b[buf].kiln_path = side.path
     -- Wiped once no window shows it, after the window is closed: a buffer
     -- wiped while its window closes makes Neovim update the diff in the
     -- middle of resizing the windows left, and a DiffUpdated autocommand

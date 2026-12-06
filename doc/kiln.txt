@@ -852,8 +852,10 @@ git runs at the root of the repository, so paths are relative to the root,
 whatever the current directory, and are completed that way. An argument
 that is `%`, or `%` with modifiers such as `%:h` (|filename-modifiers|), is
 the current file relative to the root; `:p`, `:~` and `:.` give what they
-give in Vim. Elsewhere `%` is left alone, as git uses it in formats, and a
-quoted `'%'` or `\%` is a plain `%`. >vim
+give in Vim. In a file kiln shows at a revision, such as a side of `dv`, `%`
+is that file; in a view, which is no file, it is refused. Elsewhere `%` is
+left alone, as git uses it in formats, and a quoted `'%'` or `\%` is a
+plain `%`. >vim
 	:Kiln git add %
 	:Kiln git log --format=%s -- %:h
 <

@@ -277,6 +277,32 @@ return {
     end,
   },
   {
+    ":Kiln log -- % in a file kiln shows at a revision is the log of that file",
+    function()
+      local dir = h.repo(
+        "mkdir d && echo a > d/f && echo g > g && git add . && git commit -qm c1"
+          .. " && echo b >> d/f && git commit -qam c2"
+      )
+      vim.cmd.cd(dir)
+      vim.cmd("enew")
+      local owner =
+        { repo = require("kiln.repo").get(dir), origin_win = vim.api.nvim_get_current_win() }
+      require("kiln.commits").show_file(owner, "HEAD~", "HEAD~", "d/f", 1, "replace")
+      h.wait(function()
+        return vim.b.kiln_path == "d/f"
+      end, "file shown")
+      vim.cmd("Kiln log kind=replace -- %")
+      h.wait(function()
+        return h.lines()[1] == "Log: HEAD -- d/f" and (h.lines()[4] or ""):find(" c1$") ~= nil
+      end, "log of d/f")
+      -- A view names no file: % is refused, as :Kiln git refuses it.
+      local msgs, restore = h.capture_notify()
+      vim.cmd("Kiln log kind=replace -- %")
+      restore()
+      h.eq({ "kiln: no file name for %" }, msgs)
+    end,
+  },
+  {
     "<CR> on a commit opens the diff view of it, and on a stash entry shows it",
     function()
       local dir = h.repo(
