@@ -582,7 +582,7 @@ function Status:build_lines()
     local fid = file_id(key, file.path)
     -- Quoted as git quotes it: a newline cannot be put in a buffer line.
     local label = parse.quote(file.path)
-    if file.letter == "R" then
+    if file.letter == "R" or file.letter == "C" then
       label = ("%s (from %s)"):format(label, parse.quote(file.entry.orig_path))
     end
     local chunks = { { indent }, { file.letter, "KilnFileStatus" }, { " " }, { label, "KilnFile" } }

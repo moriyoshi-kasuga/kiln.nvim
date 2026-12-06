@@ -894,6 +894,27 @@ return {
     end,
   },
   {
+    "a staged copy names its source, and x discards the copy alone",
+    function()
+      -- git finds copies of files changed in the same change.
+      local dir = h.repo(
+        SETUP
+          .. " && git config diff.renames copies"
+          .. " && git show HEAD:n.txt > m.txt && git add n.txt m.txt"
+      )
+      h.eq("C  n.txt -> m.txt\nM  n.txt\n", h.sh(dir, "git status --porcelain"))
+      open_status(dir)
+      vim.api.nvim_win_set_cursor(0, { wait_line("^C m.txt %(from n.txt%)$"), 0 })
+      h.confirming(1, function()
+        vim.cmd("normal x")
+      end)
+      h.wait(function()
+        return not find("^C m.txt")
+      end, "copy discarded")
+      h.eq("M  n.txt\n", h.sh(dir, "git status --porcelain"))
+    end,
+  },
+  {
     "u before the first commit leaves the file untracked, and after it unstages",
     function()
       local dir = h.repo("echo a > f && git add f")

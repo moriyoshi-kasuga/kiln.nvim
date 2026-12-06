@@ -111,7 +111,8 @@ local GITLINK = "160000"
 
 ---The paths that discarding the whole of `f` puts back into the worktree, and
 ---which of them the index holds as displayed, with their mode. The old path
----of a staged rename and a staged deletion are no longer in the index.
+---of a staged rename and a staged deletion are no longer in the index. The
+---source of a staged copy is left as it is.
 ---@param f kiln.StatusFile
 ---@return string[] paths, table<string, string> index
 local function restored_paths(f)
@@ -119,7 +120,7 @@ local function restored_paths(f)
   if not (f.section == "staged" and f.letter == "D") then
     index[f.path] = f.entry.submodule and GITLINK or "100644"
   end
-  if f.section == "staged" and f.entry.orig_path then
+  if f.section == "staged" and f.letter == "R" and f.entry.orig_path then
     table.insert(paths, f.entry.orig_path)
   end
   return paths, index
