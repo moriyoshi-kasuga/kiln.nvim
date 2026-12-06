@@ -643,6 +643,13 @@ added is marked after its name, such as `(deleted by them)`, and has no
 markers: `s` keeps the file as it is in the worktree; to take the deletion,
 delete the file, then press `s`. `rr` then continues.
 
+kiln has no key to take one side for a whole file, as fugitive's `2X` and
+`3X` do; run git from the file, then press `s` on it: >vim
+	:Kiln git checkout --ours -- %
+	:Kiln git checkout --theirs -- %
+<
+In a rebase, `--ours` is the branch being rebased onto, as git defines it.
+
 ==============================================================================
 12. BRANCHES                                                   *kiln-branches*
 
@@ -1365,6 +1372,7 @@ some keys of fugitive have another key in kiln: >
 	o  gO  O		the actions open_split, open_vsplit, open_tab
 	dd  ds  dh		dv
 	c<Space>		.
+	2X  3X			:Kiln git checkout --ours, --theirs
 <
 `rf` folds only the `fixup!` commits made for the commit under the cursor
 (|kiln-history-fold|). Branches are under `o`
