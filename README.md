@@ -180,6 +180,14 @@ What kiln is and the rules every change keeps are in
 [docs/adr/](docs/adr/), and how kiln is tested in
 [docs/testing.md](docs/testing.md).
 
+## Works well with
+
+- What kiln leaves out ([non-goals](docs/adr/0005-non-goals.md)):
+  - [gitsigns.nvim](https://github.com/lewis6991/gitsigns.nvim): signs, inline blame and hunks in the buffers you edit.
+  - [octo.nvim](https://github.com/pwntester/octo.nvim): GitHub issues and pull requests.
+- A richer view of what kiln shows:
+  - [codediff.nvim](https://github.com/esmuellert/codediff.nvim): diffs side by side, in the style of VS Code.
+
 ## License
 
 [MIT](LICENSE)
