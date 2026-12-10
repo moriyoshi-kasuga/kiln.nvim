@@ -100,7 +100,7 @@ end
 ---@param path string
 ---@return integer? buf, string? err
 local function show_buffer(repo, rev, label, path)
-  local name = ("kiln://show/%s:%s"):format(label, path)
+  local name = ui.show_name(repo.root, label, path)
   local buf = ui.buf_named(name)
   if buf and vim.api.nvim_buf_is_loaded(buf) then
     vim.bo[buf].bufhidden = "hide"
@@ -478,7 +478,18 @@ local function open(repo, target)
     rev = vim.trim(res.stdout)
     local short = repo:git({ "rev-parse", "--short", rev }, { read = true })
     label = vim.trim(short.stdout)
-    if vim.b[origin_buf].kiln_rev ~= rev or vim.b[origin_buf].kiln_path ~= target.path then
+    -- A file kiln shows at a revision names it as it was given, such as
+    -- HEAD, so the two are compared as commits.
+    local shown = vim.b[origin_buf].kiln_rev
+    local same = false
+    if shown and vim.b[origin_buf].kiln_path == target.path then
+      local resolved = repo:git(
+        { "rev-parse", "--verify", "-q", shown .. "^{commit}" },
+        { read = true }
+      )
+      same = resolved.code == 0 and vim.trim(resolved.stdout) == rev
+    end
+    if not same then
       local buf, err = show_buffer(repo, rev, label, target.path)
       if not buf then
         ui.notify(err or ("%s has no %s"):format(label, target.path), vim.log.levels.ERROR)

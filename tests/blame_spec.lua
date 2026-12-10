@@ -207,7 +207,10 @@ return {
         return buf_of(blame_win) ~= first and not h.lines(buf_of(blame_win))[1]:find("^Loading")
       end, "the blame before the change")
       h.settle()
-      h.eq(("kiln://show/%s:f"):format(parent), vim.api.nvim_buf_get_name(buf_of(file_win)))
+      h.eq(
+        require("kiln.ui").show_name(dir, parent, "f"),
+        vim.api.nvim_buf_get_name(buf_of(file_win))
+      )
       h.eq({ "1", "2", "three", "4", "5" }, h.lines(buf_of(file_win)))
       h.eq(
         "%<" .. parent .. " f",
@@ -352,7 +355,7 @@ return {
       local dir = h.repo(HISTORY)
       local file_win, blame_win = blame(dir, "g", "HEAD")
       h.eq(
-        ("kiln://show/%s:g"):format(short(dir, "HEAD")),
+        require("kiln.ui").show_name(dir, short(dir, "HEAD"), "g"),
         vim.api.nvim_buf_get_name(buf_of(file_win))
       )
       h.eq(5, #h.lines(buf_of(blame_win)))
@@ -369,6 +372,7 @@ return {
         return vim.b.kiln_path == "f"
       end, "the file of the commit")
       local shown = vim.api.nvim_get_current_win()
+      local shown_buf = vim.api.nvim_get_current_buf()
       vim.cmd("Kiln blame")
       h.wait(function()
         return vim.bo.filetype == "kilnblame" and h.lines()[1]:find("^%x+ ") ~= nil
@@ -377,7 +381,41 @@ return {
       for _, l in ipairs(h.lines()) do
         assert(l:find("^" .. short(dir, "HEAD~2") .. " "), l)
       end
-      assert(shown)
+      h.eq(shown_buf, buf_of(shown), "the file itself stays on the right")
+      vim.cmd("normal gq")
+      h.eq(shown_buf, buf_of(shown))
+    end,
+  },
+  {
+    "a file kiln shows at a revision named by a ref is blamed in place",
+    function()
+      local dir = h.repo(HISTORY .. "echo six >> g\n")
+      fresh(dir)
+      vim.cmd.edit("g")
+      vim.cmd("Kiln diffsplit HEAD")
+      local side
+      h.wait(function()
+        for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+          if vim.b[buf_of(w)].kiln_rev == "HEAD" then
+            side = w
+          end
+        end
+        return side ~= nil
+      end, "the side of HEAD")
+      h.settle()
+      local side_buf = buf_of(side)
+      vim.api.nvim_set_current_win(side)
+      vim.cmd("Kiln blame")
+      h.wait(function()
+        return vim.bo.filetype == "kilnblame" and h.lines()[1]:find("^%x+ ") ~= nil
+      end, "the blame")
+      h.settle()
+      h.eq(side_buf, buf_of(side), "the side itself stays on the right")
+      vim.cmd("normal gq")
+      h.settle()
+      h.eq(side_buf, buf_of(side))
+      assert(vim.wo[side].diff, "the side is still in the diff")
+      vim.cmd("silent! tabonly")
     end,
   },
   {
