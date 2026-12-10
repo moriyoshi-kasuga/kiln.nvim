@@ -248,15 +248,20 @@ The bracket keys below take a count, as the motions of Vim do, and all but
 		of Unpushed, it shows what a push would send.
 `go`		Open |:Kiln-output|, the record of the git commands kiln
 		ran. It is a buffer of its own, not a view.
-`ga`		Open the file under the cursor as `<CR>` does, with its
+`ga`		Open the file under the cursor at the line, with its
 		blame beside it (|kiln-blame|): the file of a commit at
 		that commit, the file of the diff view on its right
 		side, the file of the status in the worktree. On a
 		removed line, the file is blamed on the side the line
 		was removed from: the parent of the commit, the left
-		side of the range, or HEAD. Named after `git annotate`,
-		since `gb` opens the branch view; the |ga| of Vim is
-		taken. The blame view leaves `ga` to Vim.
+		side of the range, or HEAD. The two windows open as
+		another view does (|kiln-config-view_switch|; `false`
+		takes |kiln-config-kind|, and `float` a tab page,
+		since a float cannot be split). In a view on the right
+		of a blame, the file is blamed in that blame instead,
+		as `-` blames again. Named after `git annotate`, since
+		`gb` opens the branch view; the |ga| of Vim is taken.
+		The blame view leaves `ga` to Vim.
 `.`		Start `:Kiln git` on the command line with the files
 		under the cursor or selected, else the commits (a stash
 		entry as `stash@{n}`), else the branches. The cursor
@@ -449,7 +454,12 @@ together.
 `<CR>`		Open the diff view of the commit of the line, with the
 		file expanded and the cursor on the line.
 `gq`		Close the blame. When the right shows a file the blame
-		opened, the file it showed before comes back.
+		opened, the file it showed before comes back. A blame
+		that `ga` opened closes with its file: the window or tab
+		page opened for them closes, and the view `ga` was
+		pressed in comes back in its place. Closing either
+		window, such as with |:quit|, closes the blame the same
+		way.
 
 ==============================================================================
 9. STAGING                                                      *kiln-staging*

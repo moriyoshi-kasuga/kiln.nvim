@@ -1415,8 +1415,9 @@ local function after_change(repo, args, lnum)
   return file and parse.map_lnum(file.hunks, lnum) or lnum
 end
 
----Open the file under the cursor as <CR> opens it, with its blame beside it:
----the file of a commit at that commit, the file of the diff view on its
+---Open the file under the cursor with its blame beside it, in a window of
+---`view_switch.kind`, or in place of the blame whose right side the view is
+---in: the file of a commit at that commit, the file of the diff view on its
 ---right side, the file of the status in the worktree. A removed line is
 ---blamed on the side it was removed from: the parent of the commit, the left
 ---side of the range, or HEAD.
@@ -1491,7 +1492,11 @@ function M.blame(ctx)
     ui.notify("no file under the cursor")
     return
   end
-  blame.open_file(repo, target, lnum, view.origin_win, ctx._kind)
+  local kind = ctx._kind or require("kiln.config").options.view_switch.kind
+  if kind == false then
+    kind = require("kiln.config").options.kind
+  end
+  blame.open_file(repo, target, lnum, kind)
 end
 
 ---Stop the git commands kiln runs in the repository of the view.

@@ -515,8 +515,12 @@ return {
       h.eq(3, vim.api.nvim_win_get_cursor(file_win)[1])
       h.eq(3, vim.api.nvim_win_get_cursor(blame_win)[1])
       assert(h.lines()[3]:find("^" .. short(dir, "HEAD~") .. " "), h.lines()[3])
+      -- Opened in place of the view, as view_switch.kind says, which gq
+      -- brings back.
+      h.eq(view_win, file_win)
       vim.cmd("normal gq")
-      vim.api.nvim_win_close(file_win, true)
+      h.eq({ view_win }, vim.api.nvim_tabpage_list_wins(0))
+      h.eq("kilndiff", vim.bo[buf_of(view_win)].filetype)
       -- A removed line: the left side, where the line was.
       blame_win, file_win = ga("  -3")
       h.eq(
@@ -563,8 +567,7 @@ return {
       )
       h.eq(3, vim.api.nvim_win_get_cursor(file_win)[1])
       vim.cmd("normal gq")
-      vim.api.nvim_win_close(file_win, true)
-      vim.api.nvim_set_current_win(view_win)
+      h.eq({ view_win }, vim.api.nvim_tabpage_list_wins(0))
       vim.fn.search("^  M f$", "b")
       vim.cmd("normal ga")
       h.wait(function()
@@ -578,7 +581,6 @@ return {
       )
       -- A line without a file says so.
       vim.cmd("normal gq")
-      vim.api.nvim_set_current_win(view_win)
       vim.fn.search("Spell out three", "b")
       local msgs, restore = h.capture_notify()
       vim.cmd("normal ga")
@@ -613,7 +615,7 @@ return {
       h.eq("Not committed yet", h.lines()[5])
       -- A removed line: HEAD, where the line was.
       vim.cmd("normal gq")
-      vim.api.nvim_set_current_win(view_win)
+      h.eq("kilnstatus", vim.bo[buf_of(view_win)].filetype)
       vim.fn.search("^  -five$")
       vim.cmd("normal ga")
       h.wait(function()
@@ -627,6 +629,89 @@ return {
       )
       h.eq(5, vim.api.nvim_win_get_cursor(file_win)[1])
       h.eq("five", vim.api.nvim_buf_get_lines(buf_of(file_win), 4, 5, false)[1])
+      -- :q in the blame brings back the view as gq does.
+      vim.cmd("quit")
+      h.settle()
+      h.eq({ view_win }, vim.api.nvim_tabpage_list_wins(0))
+      h.eq("kilnstatus", vim.bo[buf_of(view_win)].filetype)
+    end,
+  },
+  {
+    "ga in a tab page closes it with the blame, from either window",
+    function()
+      local dir = h.repo(HISTORY)
+      fresh(dir)
+      require("kiln").setup({ view_switch = { kind = "tab" } })
+      vim.cmd("Kiln diff HEAD~2..HEAD~ kind=replace")
+      local tab = vim.api.nvim_get_current_tabpage()
+      h.wait(function()
+        return vim.fn.search("^M f", "n") > 0
+      end, "the diff view")
+      local function ga()
+        vim.fn.search("^M f")
+        vim.cmd("normal ga")
+        h.wait(function()
+          return vim.bo.filetype == "kilnblame" and h.lines()[1]:find("^%x+ ") ~= nil
+        end, "the blame")
+        h.settle()
+      end
+      ga()
+      assert(vim.api.nvim_get_current_tabpage() ~= tab, "a tab page of its own")
+      h.eq(2, #vim.api.nvim_tabpage_list_wins(0))
+      vim.cmd("normal gq")
+      h.settle()
+      h.eq({ tab }, vim.api.nvim_list_tabpages())
+      -- :q in the window of the file closes the blame and the tab page too.
+      ga()
+      vim.cmd("wincmd l")
+      vim.cmd("quit")
+      h.settle()
+      h.eq({ tab }, vim.api.nvim_list_tabpages())
+      h.eq(tab, vim.api.nvim_get_current_tabpage())
+      -- A split opened for the blame closes with it.
+      require("kiln").setup({ view_switch = { kind = "split" } })
+      ga()
+      h.eq(3, #vim.api.nvim_tabpage_list_wins(0))
+      vim.cmd("quit")
+      h.settle()
+      h.eq(1, #vim.api.nvim_tabpage_list_wins(0))
+      h.eq("kilndiff", vim.bo.filetype)
+      require("kiln").setup({})
+    end,
+  },
+  {
+    "ga in a view the blame opened on its right blames in that blame",
+    function()
+      local dir = h.repo(HISTORY)
+      local file_win, blame_win = blame(dir, "g")
+      local first = buf_of(blame_win)
+      vim.api.nvim_win_set_cursor(blame_win, { 3, 0 })
+      vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
+      h.wait(function()
+        return vim.bo[buf_of(file_win)].filetype == "kilndiff"
+          and vim.fn.search("^  +three", "n") > 0
+      end, "the diff view on the right")
+      h.settle()
+      vim.api.nvim_set_current_win(file_win)
+      vim.fn.search("^  -3$")
+      vim.cmd("normal ga")
+      h.wait(function()
+        return vim.api.nvim_get_current_win() == blame_win
+          and buf_of(blame_win) ~= first
+          and h.lines()[1]:find("^%x+ ") ~= nil
+      end, "the blame of the parent")
+      h.settle()
+      h.eq(2, #vim.api.nvim_tabpage_list_wins(0))
+      h.eq(
+        require("kiln.ui").show_name(dir, short(dir, "HEAD~2"), "f"),
+        vim.api.nvim_buf_get_name(buf_of(file_win))
+      )
+      h.eq(3, vim.api.nvim_win_get_cursor(file_win)[1])
+      -- CTRL-O goes back to the blame before, its file with it.
+      vim.api.nvim_feedkeys(vim.keycode("<C-o>"), "x", false)
+      h.settle()
+      h.eq(first, buf_of(blame_win))
+      h.eq(vim.fs.joinpath(dir, "g"), vim.api.nvim_buf_get_name(buf_of(file_win)))
     end,
   },
 }

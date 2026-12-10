@@ -32,7 +32,10 @@ end
 ---@field blame_win integer
 ---@field file_win integer
 ---@field origin_buf integer the buffer the file window showed before
----@field origin_view vim.fn.winsaveview.ret where it was in that buffer
+---@field origin_view? vim.fn.winsaveview.ret where it was in that buffer
+---@field own_win? boolean the file window was opened for the blame, and closes with it
+---@field own_tab? integer the tab page opened for the blame, which closes with it
+---@field origin_tab? integer the tab page `own_tab` was opened from, which comes back
 ---@field saved table<string, any> options of the file window, set back when it is unbound
 ---@field saved_winbar string the 'winbar' of the file window itself, set back when it is unbound
 ---@field views kiln.BlameView[] every blame opened in the window, the first one first
@@ -301,11 +304,13 @@ local function finish(s)
   end
   if valid_win(s.file_win) then
     local cur = vim.api.nvim_win_get_buf(s.file_win)
-    if files[cur] and vim.api.nvim_buf_is_valid(s.origin_buf) then
+    if files[cur] and vim.api.nvim_buf_is_valid(s.origin_buf) and not s.own_win then
       vim.api.nvim_win_set_buf(s.file_win, s.origin_buf)
-      vim.api.nvim_win_call(s.file_win, function()
-        vim.fn.winrestview(s.origin_view)
-      end)
+      if s.origin_view then
+        vim.api.nvim_win_call(s.file_win, function()
+          vim.fn.winrestview(s.origin_view)
+        end)
+      end
     end
     -- After the buffer: a buffer shown in the window before brings back the
     -- window options it had then.
@@ -318,6 +323,28 @@ local function finish(s)
     if #vim.api.nvim_list_wins() > 1 then
       vim.api.nvim_win_close(s.blame_win, true)
     end
+  end
+  -- What was opened for the blame closes with it: the file window, or the
+  -- tab page, which gives back the one it was opened from.
+  if
+    s.own_tab
+    and vim.api.nvim_tabpage_is_valid(s.own_tab)
+    and #vim.api.nvim_list_tabpages() > 1
+  then
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(s.own_tab)) do
+      if #vim.api.nvim_list_wins() > 1 then
+        vim.api.nvim_win_close(win, true)
+      end
+    end
+  elseif s.own_win and valid_win(s.file_win) and #vim.api.nvim_list_wins() > 1 then
+    vim.api.nvim_win_close(s.file_win, false)
+  end
+  if
+    s.origin_tab
+    and vim.api.nvim_tabpage_is_valid(s.origin_tab)
+    and not (s.own_tab and vim.api.nvim_tabpage_is_valid(s.own_tab))
+  then
+    vim.api.nvim_set_current_tabpage(s.origin_tab)
   end
   for _, v in ipairs(s.views) do
     if vim.api.nvim_buf_is_valid(v.buf) then
@@ -450,11 +477,21 @@ end
 ---@field rev? string what to blame the file at; the worktree (with the buffer) when nil
 ---@field flags? string[]
 
+---How the file window of a blame came to be, when it was opened for it.
+---@class kiln.BlameOpened
+---@field origin_buf? integer the buffer the window showed before, which comes back
+---@field origin_view? vim.fn.winsaveview.ret where it was in that buffer
+---@field own_win? boolean the window was opened for the blame
+---@field own_tab? integer the tab page was opened for the blame
+---@field origin_tab? integer the tab page it was opened from
+
 ---Open the blame of the file of the current window, which takes the right
 ---side, with the blame to its left. Inside kiln.async.run.
 ---@param repo kiln.Repo
 ---@param target kiln.BlameTarget
-local function open(repo, target)
+---@param opened? kiln.BlameOpened
+local function open(repo, target, opened)
+  opened = opened or {}
   local file_win = vim.api.nvim_get_current_win()
   -- The file already has its blame beside it.
   for s in pairs(sessions) do
@@ -501,6 +538,12 @@ local function open(repo, target)
   if not valid_win(file_win) then
     return
   end
+  -- The buffer that comes back when the blame closes, and where it was.
+  local back_buf, back_view = origin_buf, origin_view ---@type integer, vim.fn.winsaveview.ret?
+  local opened_buf = opened.origin_buf
+  if opened_buf then
+    back_buf, back_view = opened_buf, opened.origin_view
+  end
   local saved = {}
   for opt in pairs(FILE_OPTS) do
     saved[opt] = vim.wo[file_win][opt]
@@ -510,8 +553,11 @@ local function open(repo, target)
     repo = repo,
     file_win = file_win,
     blame_win = -1,
-    origin_buf = origin_buf,
-    origin_view = origin_view,
+    origin_buf = back_buf,
+    origin_view = back_view,
+    own_win = opened.own_win,
+    own_tab = opened.own_tab,
+    origin_tab = opened.origin_tab,
     saved = saved,
     saved_winbar = get_winbar(file_win),
     views = {},
@@ -543,6 +589,38 @@ local function open(repo, target)
   v:refresh()
 end
 
+---Blame `file` in the blame window of `s`, in a blame buffer of its own,
+---with the file on the right at line `lnum`, `offset` lines below the top
+---of the window.
+---@param s kiln.BlameSession
+---@param file { buf: integer, path: string, rev?: string, label: string }
+---@param flags string[]
+---@param lnum integer
+---@param offset? integer
+local function step(s, file, flags, lnum, offset)
+  if s.done or not valid_win(s.blame_win) or not valid_win(s.file_win) then
+    return
+  end
+  local v = new_view(s, file.buf, file.path, file.rev, file.label, flags)
+  vim.api.nvim_win_set_buf(s.file_win, file.buf)
+  lnum = math.max(1, math.min(lnum, vim.api.nvim_buf_line_count(file.buf)))
+  vim.api.nvim_win_call(s.file_win, function()
+    if offset then
+      vim.fn.winrestview({ lnum = lnum, topline = math.max(1, lnum - offset), col = 0 })
+    else
+      vim.api.nvim_win_set_cursor(0, { lnum, 0 })
+      vim.cmd("normal! zz")
+    end
+  end)
+  vim.api.nvim_set_current_win(s.blame_win)
+  -- From the blame window itself, so that CTRL-O there comes back.
+  vim.api.nvim_win_set_buf(s.blame_win, v.buf)
+  blame_window(s.blame_win)
+  s.shown = v.buf
+  update(s)
+  v:refresh()
+end
+
 ---Open the blame of `target` beside the current window.
 ---@param repo kiln.Repo
 ---@param target kiln.BlameTarget
@@ -552,16 +630,28 @@ function M.open(repo, target)
   end)
 end
 
----Open the file of `target` as a view opens a file, at line `lnum`, and its
----blame beside it.
+---The blame whose file window is `win`, whatever the window shows now.
+---@param win integer
+---@return kiln.BlameSession?
+local function session_of_file_win(win)
+  for s in pairs(sessions) do
+    if s.file_win == win and not s.done and valid_win(s.blame_win) then
+      return s
+    end
+  end
+end
+
+---Open the file of `target` at line `lnum` with its blame beside it, from a
+---view: in a window of `kind`, as a view opens another view. In the window
+---on the right of a blame, such as a diff view the blame opened, it is
+---blamed in that blame instead, as `-` blames again.
 ---@param repo kiln.Repo
 ---@param target kiln.BlameTarget
 ---@param lnum? integer|fun(): integer? a function runs inside kiln.async.run
----@param from_win? integer the window the view opens files from
----@param kind? kiln.Kind
-function M.open_file(repo, target, lnum, from_win, kind)
+---@param kind kiln.Kind
+function M.open_file(repo, target, lnum, kind)
   async.run(function()
-    local buf ---@type integer?
+    local buf, label = nil, "worktree" ---@type integer?, string
     if target.rev then
       local res = repo:git(
         { "rev-parse", "--verify", "-q", target.rev .. "^{commit}" },
@@ -572,24 +662,53 @@ function M.open_file(repo, target, lnum, from_win, kind)
         return
       end
       local rev = vim.trim(res.stdout)
-      local short = vim.trim(repo:git({ "rev-parse", "--short", rev }, { read = true }).stdout)
+      label = vim.trim(repo:git({ "rev-parse", "--short", rev }, { read = true }).stdout)
       local err
-      buf, err = show_buffer(repo, rev, short, target.path)
+      buf, err = show_buffer(repo, rev, label, target.path)
       if not buf then
-        ui.notify(err or ("%s has no %s"):format(short, target.path), vim.log.levels.ERROR)
+        ui.notify(err or ("%s has no %s"):format(label, target.path), vim.log.levels.ERROR)
         return
       end
       target = vim.tbl_extend("force", target, { rev = rev })
+    else
+      buf = vim.fn.bufadd(vim.fs.joinpath(repo.root, target.path))
+      vim.bo[buf].buflisted = true
+      vim.fn.bufload(buf)
     end
     if type(lnum) == "function" then
       lnum = lnum()
     end
-    ui.open_target({
-      buf = buf,
-      path = not buf and vim.fs.joinpath(repo.root, target.path) or nil,
-      lnum = lnum --[[@as integer?]],
-    }, from_win, kind)
-    open(repo, target)
+    lnum = lnum or 1 --[[@as integer]]
+    local s = session_of_file_win(vim.api.nvim_get_current_win())
+    if s then
+      local shown = view_of(s, vim.api.nvim_win_get_buf(s.blame_win))
+      local flags = shown and shown.flags or {}
+      step(s, { buf = buf, path = target.path, rev = target.rev, label = label }, flags, lnum)
+      return
+    end
+    -- A blame needs a window beside the file, which a float cannot split.
+    if kind == "float" then
+      kind = "tab"
+    end
+    local opened = { origin_view = vim.fn.winsaveview() } ---@type kiln.BlameOpened
+    local tab = vim.api.nvim_get_current_tabpage()
+    local win, replaced = ui.open_buf(buf, kind)
+    if kind == "tab" then
+      opened.own_tab = vim.api.nvim_get_current_tabpage()
+      opened.origin_tab = tab
+    elseif replaced then
+      opened.origin_buf = replaced
+      if kind ~= "replace" then
+        -- Another window than the view's: where it was is not known.
+        opened.origin_view = nil
+      end
+    else
+      opened.own_win = true
+    end
+    local last = vim.api.nvim_buf_line_count(buf)
+    vim.api.nvim_win_set_cursor(win, { math.max(1, math.min(lnum, last)), 0 })
+    vim.cmd("normal! zz")
+    open(repo, target, opened)
   end)
 end
 
@@ -849,22 +968,7 @@ function Blame:reblame(ctx)
       ui.notify(err or "", vim.log.levels.ERROR)
       return
     end
-    if s.done or not valid_win(s.blame_win) or not valid_win(s.file_win) then
-      return
-    end
-    local v = new_view(s, file_buf, path, rev, short, self.flags)
-    lnum = math.max(1, math.min(lnum, vim.api.nvim_buf_line_count(file_buf)))
-    vim.api.nvim_win_set_buf(s.file_win, file_buf)
-    vim.api.nvim_win_call(s.file_win, function()
-      vim.fn.winrestview({ lnum = lnum, topline = math.max(1, lnum - offset), col = 0 })
-    end)
-    vim.api.nvim_set_current_win(s.blame_win)
-    -- From the blame window itself, so that CTRL-O there comes back.
-    vim.api.nvim_win_set_buf(s.blame_win, v.buf)
-    blame_window(s.blame_win)
-    s.shown = v.buf
-    update(s)
-    v:refresh()
+    step(s, { buf = file_buf, path = path, rev = rev, label = short }, self.flags, lnum, offset)
   end)
 end
 
