@@ -10,23 +10,24 @@ CONTENTS                                                       *kiln-contents*
   5. Log view ..................................... |kiln-log|
   6. Branch view .................................. |kiln-branch|
   7. Diff view .................................... |kiln-diff|
-  8. Staging ...................................... |kiln-staging|
-  9. Commits ...................................... |kiln-commits|
- 10. Editing history .............................. |kiln-history|
- 11. Operations in progress ....................... |kiln-in-progress|
- 12. Branches ..................................... |kiln-branches|
- 13. Remotes ...................................... |kiln-remotes|
- 14. Stashes ...................................... |kiln-stash|
- 15. Message buffers .............................. |kiln-messages|
- 16. Running git .................................. |kiln-git|
- 17. Repository and environment ................... |kiln-repository|
- 18. Configuration ................................ |kiln-config|
- 19. Mappings and actions ......................... |kiln-mappings|
- 20. Lua API ...................................... |kiln-api|
- 21. Highlights ................................... |kiln-highlights|
- 22. Other plugins and settings ................... |kiln-other-plugins|
- 23. Coming from fugitive ......................... |kiln-fugitive|
- 24. Compatibility ................................ |kiln-compatibility|
+  8. Blame view ................................... |kiln-blame|
+  9. Staging ...................................... |kiln-staging|
+ 10. Commits ...................................... |kiln-commits|
+ 11. Editing history .............................. |kiln-history|
+ 12. Operations in progress ....................... |kiln-in-progress|
+ 13. Branches ..................................... |kiln-branches|
+ 14. Remotes ...................................... |kiln-remotes|
+ 15. Stashes ...................................... |kiln-stash|
+ 16. Message buffers .............................. |kiln-messages|
+ 17. Running git .................................. |kiln-git|
+ 18. Repository and environment ................... |kiln-repository|
+ 19. Configuration ................................ |kiln-config|
+ 20. Mappings and actions ......................... |kiln-mappings|
+ 21. Lua API ...................................... |kiln-api|
+ 22. Highlights ................................... |kiln-highlights|
+ 23. Other plugins and settings ................... |kiln-other-plugins|
+ 24. Coming from fugitive ......................... |kiln-fugitive|
+ 25. Compatibility ................................ |kiln-compatibility|
 
 ==============================================================================
 1. INTRODUCTION                                     *kiln* *kiln-introduction*
@@ -37,11 +38,11 @@ a single Lua table. Besides the status view, where files, hunks and lines
 are staged, it has a log view and a branch view that act on commits and
 branches, and history is edited from the same views.
 
-The views are the status, log, branch and diff views of a repository. The
-other buffers kiln opens are not views and have none of the view keys: a
-message or a todo list git wants edited (|kiln-messages|), what a command of
-|:Kiln-git| prints, and |:Kiln-output|, the record of the git commands kiln
-ran.
+The views are the status, log, branch, diff and blame views of a
+repository. The other buffers kiln opens are not views and have none of the
+view keys: a message or a todo list git wants edited (|kiln-messages|), what
+a command of |:Kiln-git| prints, and |:Kiln-output|, the record of the git
+commands kiln ran.
 
 Requirements: Neovim 0.12 or newer and git 2.49 or newer, on Linux or
 macOS. Run |:checkhealth| kiln to verify them and the configuration. It
@@ -102,6 +103,23 @@ records: https://github.com/moriyoshi-kasuga/kiln.nvim/tree/main/docs/adr
 >vim
 			:Kiln diffsplit
 			:Kiln diffsplit HEAD
+<
+                                                                 *:Kiln-blame*
+:Kiln blame [{option}...] [{rev}]
+			Open the blame of the file of the current buffer,
+			as the buffer holds it, or as it is in {rev}. In a
+			buffer of a file of a commit that kiln shows, it
+			blames the file at that commit. Options of
+			`git blame` such as `-w` or `-C` are given to git,
+			and kept when `-` blames again; an option that
+			takes a value is written with `=`, as
+			`--ignore-rev={rev}`. Options that change which
+			lines are blamed or how git prints them, such as
+			`-L` or `--reverse`, are refused. It takes no
+			{kind}. |kiln-blame|
+>vim
+			:Kiln blame
+			:Kiln blame -w -C HEAD~3
 <
                                                                 *:Kiln-commit*
 :Kiln commit [-v] [kind={kind}]
@@ -380,7 +398,49 @@ with how many lines each adds and removes.
 		reverse. Nothing changes when they do not apply cleanly.
 
 ==============================================================================
-8. STAGING                                                      *kiln-staging*
+8. BLAME VIEW                                                     *kiln-blame*
+
+|:Kiln-blame| opens the blame of a file in a window to the left of the file.
+Each line of the blame stands beside the line of the file it blames, and the
+two windows scroll and move the cursor together. Every line shows the
+commit, the date of its author and its author, also when the line above
+shows the same. Each commit has a color of its own (|kiln-highlights|).
+Lines not committed, changes not written yet included, say so. The winbar
+of the blame shows the commit the file is blamed at, or `worktree`, and the
+path; that of the file shows the subject of the commit of the cursor line.
+The file is blamed again when it is written and when the repository
+changes. While the windows scroll together, the window of the file has
+'scrollbind' set, 'wrap' and 'foldenable' off and its own 'winbar'; they
+are set back when the blame closes.
+
+A line of the blame is a commit line: the keys on commits act on the commit
+that last changed the line (|kiln-keys|), and `yp` copies the path of the
+file in that commit. `gl` opens the log of the file up to that commit. The
+lines of one commit in a row are a hunk, which `]c` and `[c` move between.
+The keys that expand, fold or move between files and sections have nothing
+to act on here and are left to Vim.
+
+What the blame opens, such as the diff of a commit or another view, takes
+the place of the file on the right, so that |CTRL-O| there goes back to the
+file. While the right shows something else, the windows do not scroll
+together.
+
+`-`		Blame the file as it was before the change of the line
+		under the cursor: at the parent of its commit, following
+		a rename. The blame opens in the same window, with the
+		file as it was on the right and the cursor where the
+		change was. |CTRL-O| in the blame window goes back to
+		the blame before, and its file comes back with it. On a
+		line not committed yet, it blames HEAD. The motion |-|
+		of Vim is taken, as in fugitive; `k` moves up instead.
+		fugitive blames at the commit of the line itself.
+`<CR>`		Open the diff view of the commit of the line, with the
+		file expanded and the cursor on the line.
+`gq`		Close the blame. When the right shows a file the blame
+		opened, the file it showed before comes back.
+
+==============================================================================
+9. STAGING                                                      *kiln-staging*
 
 `s`, `u` and `x` stage, unstage and discard what is under the cursor or
 selected in the status view: a section, a file, a hunk or lines. On the
@@ -433,7 +493,7 @@ files cannot be discarded, since there is no HEAD to go back to. As with
 `git restore`, discarding an unstaged submodule leaves it as it is.
 
 ==============================================================================
-9. COMMITS                                                      *kiln-commits*
+10. COMMITS                                                     *kiln-commits*
 
 `cc`, `cv`, `ca`, `ce` and `cw` make a commit or amend HEAD, and open the
 message in a buffer (|kiln-messages|), except `ce`, which keeps it. The other
@@ -481,7 +541,7 @@ them, or their reverse, to the worktree only, and change nothing when they
 do not apply cleanly.
 
 ==============================================================================
-10. EDITING HISTORY                                             *kiln-history*
+11. EDITING HISTORY                                             *kiln-history*
 
 The keys below rewrite history from the commits under the cursor or selected,
 in every view. Most of them run a rebase without showing its todo list; `ri`,
@@ -608,7 +668,7 @@ the HEAD from before it started. Rewriting commits a remote branch already has
 does not ask; push the result with `px`.
 
 ==============================================================================
-11. OPERATIONS IN PROGRESS                                  *kiln-in-progress*
+12. OPERATIONS IN PROGRESS                                  *kiln-in-progress*
 
 A rebase, merge, cherry-pick, revert or `git am` that stops, on a conflict
 or at a commit to edit, stays in progress until it is continued or aborted,
@@ -651,7 +711,7 @@ kiln has no key to take one side for a whole file, as fugitive's `2X` and
 In a rebase, `--ours` is the branch being rebased onto, as git defines it.
 
 ==============================================================================
-12. BRANCHES                                                   *kiln-branches*
+13. BRANCHES                                                   *kiln-branches*
 
 The branch keys work in every view. They act on the branch under the cursor in
 the branch view. Elsewhere, a key that takes another branch, such as `oo` or
@@ -708,7 +768,7 @@ look again. The notification gives the tip of each deleted branch, so
 refuses to delete the current branch.
 
 ==============================================================================
-13. REMOTES                                                     *kiln-remotes*
+14. REMOTES                                                     *kiln-remotes*
 
 The remote keys work in every view. Those that push take the local branch
 under the cursor in the branch view, and the current branch elsewhere.
@@ -738,7 +798,7 @@ under the cursor in the branch view, and the current branch elsewhere.
 For credentials, host keys and passphrases, see |kiln-prompts|.
 
 ==============================================================================
-14. STASHES                                                       *kiln-stash*
+15. STASHES                                                       *kiln-stash*
 
 The stash entries are listed under Stashes in the status view. `Zz`, `Zu`,
 `Zw` and `Zs` stash from every view; `Za`, `Zp` and `Zd` act on the entries
@@ -774,7 +834,7 @@ can still bring it back. A pop that conflicts keeps the entry, as git does;
 drop it with `Zd` once the conflicts are resolved.
 
 ==============================================================================
-15. MESSAGE BUFFERS                                            *kiln-messages*
+16. MESSAGE BUFFERS                                            *kiln-messages*
 
 git runs with kiln as its editor. When it wants a file edited, such as a
 commit message, the message of `rw`, `rq` or `cr`, or the todo list of `ri`,
@@ -813,7 +873,7 @@ prefix taken from the branch name, belong in a commit template or a
 `:Kiln git commit --no-verify`, which opens the same buffer.
 
 ==============================================================================
-16. RUNNING GIT                                                     *kiln-git*
+17. RUNNING GIT                                                     *kiln-git*
 
 `:Kiln git {args}` runs any git command in the repository of the current
 buffer, such as `:Kiln git rebase -i HEAD~3`; `.` in a view starts it with
@@ -868,7 +928,7 @@ plain `%`. >vim
 <
 
 ==============================================================================
-17. REPOSITORY AND ENVIRONMENT                               *kiln-repository*
+18. REPOSITORY AND ENVIRONMENT                               *kiln-repository*
 
 Which repository kiln works on, how its views keep up with it, how it runs
 git, and what git cannot ask.
@@ -928,7 +988,7 @@ Commands of |:Kiln-git| that ask their questions in a terminal, such as
 run them in |:terminal|, or stage hunks and lines with `s`.
 
 ==============================================================================
-18. CONFIGURATION                                                *kiln-config*
+19. CONFIGURATION                                                *kiln-config*
 
 Call `require("kiln").setup()` with the options to change; the others keep
 their defaults. Calling it is optional. >lua
@@ -1063,12 +1123,12 @@ default_mappings
 
                                                         *kiln-config-mappings*
 mappings	(default: per view, see |kiln-keys|)
-	Mappings per view: `status`, `log`, `branch` and `diff`, and
-	`common` for every view at once.
+	Mappings per view: `status`, `log`, `branch`, `diff` and
+	`blame`, and `common` for every view at once.
 	See |kiln-mappings|.
 
 ==============================================================================
-19. MAPPINGS AND ACTIONS                                       *kiln-mappings*
+20. MAPPINGS AND ACTIONS                                       *kiln-mappings*
 
 `mappings` maps keys to actions for each view. A value is the name of a
 built-in action, a function that takes a |kiln-ctx|, `false` to remove a
@@ -1131,7 +1191,7 @@ of commits, and `cherry_pick` and `revert` also apply files, hunks and lines.
 	`open`  `open_replace`  `open_split`  `open_vsplit`  `open_tab`
 	`open_float`  `open_previous`
 	`status_view`  `log_view`  `log_view_head`  `branch_view`  `diff_view`
-	`diff_view_to_head`  `output`  `log_search`
+	`diff_view_to_head`  `output`  `log_search`  `reblame`
 	`refresh`  `close`  `help`
 	`yank_rev`  `yank_rev_head`  `yank_path`  `diff_split`  `git_cmdline`
 	`commit`  `commit_verbose`  `amend`  `amend_no_edit`  `reword_head`
@@ -1193,7 +1253,8 @@ selected in visual mode:
 	`range`		`{ first, last }`, the lines of the cursor or selection
 	`root`		the root of the repository
 	`view`		the view: `view.name` is `"status"`, `"log"`,
-			`"branch"` or `"diff"`, and `view:refresh()` redraws it
+			`"branch"`, `"diff"` or `"blame"`, and
+			`view:refresh()` redraws it
 	`commits`	the commits on those lines, oldest first, each
 			`{ hash, short, subject }`
 	`files`		the files on those lines, each
@@ -1222,7 +1283,7 @@ same name as the branch, git takes the name for the tag.
 <
 
 ==============================================================================
-20. LUA API                                                         *kiln-api*
+21. LUA API                                                         *kiln-api*
 
                                                                 *kiln.setup()*
 require("kiln").setup({opts})
@@ -1234,9 +1295,9 @@ require("kiln").open({opts})
 	have:
 	`view`		what to open, named as the subcommands of |:Kiln|:
 			`"status"` (default), `"log"`, `"branch"`, `"diff"`,
-			`"diffsplit"`, `"commit"` or `"output"`
+			`"diffsplit"`, `"blame"`, `"commit"` or `"output"`
 	`kind`		the window kind, instead of the configured one;
-			`"diffsplit"` takes none
+			`"diffsplit"` and `"blame"` take none
 	`root`		a directory of the repository; by default the
 			repository of the current buffer, or of the current
 			directory
@@ -1247,7 +1308,10 @@ require("kiln").open({opts})
 	`paths`		log: the paths to limit it to, relative to the root
 			or absolute
 	`rev`		diffsplit: the revision to compare the file of the
-			current buffer with, the index by default
+			current buffer with, the index by default; blame:
+			the revision to blame the file of the current
+			buffer at, the buffer by default
+	`flags`		blame: options of `git blame`, such as `{ "-w" }`
 >lua
 	require("kiln").open({ view = "log", revs = { "origin/main" } })
 <
@@ -1273,12 +1337,12 @@ require("kiln").git({args}, {opts})
 <
 Filetypes ~
                                                               *kiln-filetypes*
-The filetypes of the views are `kilnstatus`, `kilnlog`, `kilnbranch` and
-`kilndiff`, and that of |:Kiln-output| is `kilnoutput`. Find the views and
+The filetypes of the views are `kilnstatus`, `kilnlog`, `kilnbranch`,
+`kilndiff` and `kilnblame`, and that of |:Kiln-output| is `kilnoutput`. Find the views and
 the output buffer by them in autocommands and mappings of your own.
 
 ==============================================================================
-21. HIGHLIGHTS                                               *kiln-highlights*
+22. HIGHLIGHTS                                               *kiln-highlights*
 
 The groups below are linked to standard groups by default and can be
 overridden.
@@ -1303,6 +1367,10 @@ overridden.
 	`KilnOutputError`	errors in |:Kiln-output|
 	`KilnOperation`		the operation in progress
 
+In the blame, each hash has a color of its own, made from its digits as
+fugitive makes it, in a group named `KilnBlameHash{hash}` after its first six
+digits, such as `KilnBlameHash1f3a9c`.
+
 Changed lines and words use `KilnDiffAddLine`, `KilnDiffDeleteLine`,
 `KilnDiffAddWord` and `KilnDiffDeleteWord`. Their default backgrounds are
 blended from the `Added` and `Removed` colors of the colorscheme; without GUI
@@ -1310,7 +1378,7 @@ colors there, the lines link to `DiffAdd` and `DiffDelete`, and the words to
 `DiffText`.
 
 ==============================================================================
-22. OTHER PLUGINS AND SETTINGS                            *kiln-other-plugins*
+23. OTHER PLUGINS AND SETTINGS                            *kiln-other-plugins*
 
 which-key.nvim ~
                                                               *kiln-which-key*
@@ -1352,7 +1420,7 @@ may not be seen unless |ui2| or a notification plugin shows it. With the
 default |vim.notify()| it is kept in |:messages|.
 
 ==============================================================================
-23. COMING FROM FUGITIVE                                       *kiln-fugitive*
+24. COMING FROM FUGITIVE                                       *kiln-fugitive*
 
 kiln takes its views and many of its keys from fugitive, and the two can be
 installed together. Its keys follow rules of their own (|kiln-keys|), so
@@ -1396,12 +1464,13 @@ Several commands of fugitive are done with |:Kiln-git| or
 	:Gread			:Kiln git restore %
 	:Gread {rev}:%		:Kiln git restore --source={rev} %
 	:Gdiffsplit [{rev}]	:Kiln diffsplit [{rev}]
+	:Git blame		:Kiln blame
 	:Gedit {rev}:%		:Kiln diffsplit {rev}, or <CR> on the file in
 				the log
 <
 
 ==============================================================================
-24. COMPATIBILITY                                         *kiln-compatibility*
+25. COMPATIBILITY                                         *kiln-compatibility*
 
 kiln follows semantic versioning (https://semver.org) for its public
 interface, which is exactly this list:
@@ -1430,8 +1499,9 @@ or git is a breaking change too.
 Where the list has a set of values, such as the `source` of a file in
 |kiln-ctx|, `view.name`, the window kinds or the `kind` of the pickers, a
 minor version may add values. |:Kiln-log| and the `revs` of |kiln.open()|
-refuse the options of `git log` that change what it prints, and a minor
-version may refuse more of them.
+refuse the options of `git log` that change what it prints, |:Kiln-blame|
+and the `flags` of |kiln.open()| those of `git blame`, and a minor version
+may refuse more of them.
 
 Everything else is internal: the modules other than `kiln` and
 `kiln.actions`, the fields of `ctx` that start with an underscore, and the

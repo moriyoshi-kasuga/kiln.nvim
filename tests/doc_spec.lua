@@ -58,6 +58,10 @@ return {
       end
       require("kiln.ui").setup_highlights()
       for _, group in ipairs(vim.fn.getcompletion("Kiln", "highlight")) do
+        -- The groups of hashes in the blame are named by the help as one.
+        if group:match("^KilnBlameHash%x+$") then
+          group = "KilnBlameHash{hash}"
+        end
         if not doc:find("`" .. group .. "`", 1, true) then
           table.insert(missing, "highlight " .. group)
         end

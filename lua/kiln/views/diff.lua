@@ -438,6 +438,36 @@ function Diff:worktree_lnum(path, lnum)
   return file and parse.map_lnum(file.hunks, lnum) or lnum
 end
 
+---Expand the file at `path` and put the cursor on its line `lnum` of the
+---right side, once the view is drawn: the line the change added, or the hunk
+---around it, or the file.
+---@param path string
+---@param lnum integer
+function Diff:focus(path, lnum)
+  self.expanded[file_id(path)] = true
+  self.next_cursor = function(view)
+    local hunk, file
+    for l, n in pairs(view.nodes) do
+      if n.diff and n.diff.path == path then
+        if n.hunk and n.index then
+          local first = n.hunk.lines[n.index]:sub(1, 1)
+          if first ~= "-" and parse.new_side_lnum(n.hunk, n.index) == lnum then
+            return l
+          end
+        elseif n.hunk_header and n.hunk then
+          local h = n.hunk --[[@as kiln.Hunk]]
+          if lnum >= h.new_start and lnum < h.new_start + math.max(h.new_count, 1) then
+            hunk = hunk or l
+          end
+        elseif n.kind == "range_file" then
+          file = l
+        end
+      end
+    end
+    return hunk or file
+  end
+end
+
 ---Open the file as it is on the right side of the range: the file in the
 ---worktree when that is HEAD. On a diff line the cursor goes to that line.
 ---@param ctx kiln.Ctx

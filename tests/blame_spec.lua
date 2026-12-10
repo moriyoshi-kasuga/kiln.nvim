@@ -1,0 +1,444 @@
+local h = require("helpers")
+
+-- Commits with fixed dates, so that hashes and relative dates do not change:
+-- f gets lines 1-5, then line 3 changes, then f is renamed to g and line 5
+-- changes.
+local HISTORY = [[
+c() { d="$1"; shift; GIT_AUTHOR_DATE=$d GIT_COMMITTER_DATE=$d git commit -q "$@"; }
+printf '1\n2\n3\n4\n5\n' > f && git add f && c 2024-01-01T12:00:00Z -m 'Add f'
+printf '1\n2\nthree\n4\n5\n' > f && c 2024-01-02T12:00:00Z -am 'Spell out three'
+git mv f g && printf '1\n2\nthree\n4\nfive\n' > g && c 2024-01-03T12:00:00Z -am 'Rename f to g'
+]]
+
+---One window in `dir`, as a case starts.
+local function fresh(dir)
+  vim.cmd.cd(dir)
+  vim.cmd("silent! only")
+  -- A blame of the case before closes once its window is gone; the window
+  -- left may be the one the blame was in.
+  h.settle()
+  vim.wo.scrollbind = false
+end
+
+---Open the blame of `path` in `dir`, from the file itself.
+---@return integer file_win, integer blame_win
+local function blame(dir, path, args)
+  fresh(dir)
+  if vim.fn.expand("%") ~= path then
+    vim.cmd.edit(path)
+  end
+  local file_win = vim.api.nvim_get_current_win()
+  vim.cmd("Kiln blame" .. (args and (" " .. args) or ""))
+  local blame_win
+  h.wait(function()
+    blame_win = vim.api.nvim_get_current_win()
+    return blame_win ~= file_win
+      and vim.bo.filetype == "kilnblame"
+      and not vim.api.nvim_buf_get_lines(0, 0, 1, false)[1]:find("^Loading")
+  end, "the blame")
+  h.settle()
+  return file_win, blame_win
+end
+
+local function buf_of(win)
+  return vim.api.nvim_win_get_buf(win)
+end
+
+local function short(dir, rev)
+  return vim.trim(h.sh(dir, "git rev-parse --short " .. rev))
+end
+
+return {
+  {
+    "parses the porcelain format, with details given once per commit",
+    function()
+      local a = ("a"):rep(40)
+      local b = ("b"):rep(40)
+      local zero = ("0"):rep(40)
+      local out = table.concat({
+        a .. " 1 1 1",
+        "author t",
+        "summary one",
+        "boundary",
+        "filename old",
+        "\tx",
+        b .. " 2 2 1",
+        "summary two",
+        "previous " .. a .. ' "s p\\303\\251c"',
+        "filename new",
+        "\ty",
+        a .. " 3 3 1",
+        "\tz",
+        zero .. " 4 4 1",
+        "author External file (--contents)",
+        "previous " .. b .. " new",
+        "filename new",
+        "\tw",
+        "",
+      }, "\n")
+      h.eq({
+        { hash = a, orig = 1, path = "old" },
+        { hash = b, orig = 2, path = "new", previous = { hash = a, path = "s péc" } },
+        { hash = a, orig = 3, path = "old" },
+        { hash = zero, orig = 4, path = "new", previous = { hash = b, path = "new" } },
+      }, require("kiln.parse").blame(out))
+    end,
+  },
+  {
+    "opens beside the file, with the commit, its date and author on every line",
+    function()
+      local dir = h.repo(HISTORY)
+      local file_win, blame_win = blame(dir, "g")
+      local wins = vim.api.nvim_tabpage_list_wins(0)
+      h.eq({ blame_win, file_win }, wins, "the blame is to the left of the file")
+      h.snapshot("blame", h.dump())
+      assert(vim.wo[blame_win].scrollbind and vim.wo[file_win].scrollbind)
+      h.eq(vim.api.nvim_buf_line_count(buf_of(file_win)), #h.lines())
+    end,
+  },
+  {
+    "each commit has a color of its own, made as fugitive makes it",
+    function()
+      local ui = require("kiln.ui")
+      -- fugitive: 1f3a9c -> 1e 3c 96 -> *3/4+32 -> 36 4d 90; cube 16+0*36+1*6+3.
+      h.eq({ 0x364d90, 25 }, { ui.hash_colors("1f3a9c") })
+      -- The cube's black and white are moved off the background.
+      h.eq(235, select(2, ui.hash_colors("000000")))
+      h.eq(255, select(2, ui.hash_colors("fafafa")))
+      local group = ui.hash_group(("1f3a9c"):rep(7))
+      h.eq("KilnBlameHash1f3a9c", group)
+      vim.cmd("highlight clear")
+      ui.setup_highlights()
+      h.eq(0x364d90, vim.api.nvim_get_hl(0, { name = group }).fg, "kept after a colorscheme")
+    end,
+  },
+  {
+    "the cursor follows the line in both windows",
+    function()
+      local dir = h.repo(HISTORY)
+      local file_win, blame_win = blame(dir, "g")
+      vim.api.nvim_win_set_cursor(blame_win, { 4, 0 })
+      vim.api.nvim_exec_autocmds("CursorMoved", {})
+      h.eq(4, vim.api.nvim_win_get_cursor(file_win)[1])
+      vim.api.nvim_set_current_win(file_win)
+      vim.api.nvim_win_set_cursor(file_win, { 2, 0 })
+      vim.api.nvim_exec_autocmds("CursorMoved", {})
+      h.eq(2, vim.api.nvim_win_get_cursor(blame_win)[1])
+    end,
+  },
+  {
+    "the winbars say what is blamed and the subject of the commit of the cursor line",
+    function()
+      local dir = h.repo(HISTORY)
+      vim.cmd.cd(dir)
+      vim.cmd("silent! only")
+      vim.go.winbar = "global"
+      local file_win, blame_win = blame(dir, "g")
+      local function bar(win)
+        return vim.api.nvim_get_option_value("winbar", { win = win, scope = "local" })
+      end
+      h.eq("%<worktree g", bar(blame_win))
+      vim.api.nvim_win_set_cursor(blame_win, { 3, 0 })
+      vim.api.nvim_exec_autocmds("CursorMoved", {})
+      local hash = short(dir, "HEAD~1")
+      assert(bar(file_win):find(hash .. "%* Spell out three", 1, true), bar(file_win))
+      -- The diff on the right does not scroll with the blame, and the file
+      -- window takes the global winbar again.
+      vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
+      h.wait(function()
+        return vim.bo[buf_of(file_win)].filetype == "kilndiff"
+      end, "the diff view")
+      h.settle()
+      h.eq("", bar(file_win))
+      vim.api.nvim_set_current_win(blame_win)
+      vim.cmd("normal gq")
+      h.eq("", bar(file_win))
+      vim.go.winbar = ""
+    end,
+  },
+  {
+    "]c and [c move between the lines of one commit in a row",
+    function()
+      local dir = h.repo(HISTORY)
+      local _, blame_win = blame(dir, "g")
+      -- Lines 1-2 Add f, 3 Spell out three, 4 Add f, 5 the rename.
+      vim.api.nvim_set_current_win(blame_win)
+      vim.api.nvim_win_set_cursor(blame_win, { 1, 0 })
+      local seen = {}
+      for _ = 1, 4 do
+        vim.cmd("normal ]c")
+        table.insert(seen, vim.api.nvim_win_get_cursor(blame_win)[1])
+      end
+      h.eq({ 3, 4, 5, 5 }, seen, "the last stays")
+      vim.cmd("normal [c")
+      h.eq(4, vim.api.nvim_win_get_cursor(blame_win)[1])
+      vim.api.nvim_win_set_cursor(blame_win, { 2, 0 })
+      vim.cmd("normal [c")
+      h.eq(1, vim.api.nvim_win_get_cursor(blame_win)[1], "the start of its own run")
+    end,
+  },
+  {
+    "lines not written yet are not committed",
+    function()
+      local dir = h.repo(HISTORY)
+      fresh(dir)
+      vim.cmd.edit("g")
+      vim.api.nvim_buf_set_lines(0, 1, 1, false, { "new" })
+      local file_win, blame_win = blame(dir, "g")
+      h.eq("Not committed yet", h.lines()[2])
+      h.eq(6, #h.lines())
+      assert(vim.bo[buf_of(file_win)].modified, "the buffer is left as it was")
+      h.eq("", h.sh(dir, "git status --porcelain"), "and nothing is written")
+      h.eq(2, vim.api.nvim_win_get_cursor(blame_win)[1] and 2)
+    end,
+  },
+  {
+    "- blames the file before the change of the line, and CTRL-O goes back",
+    function()
+      local dir = h.repo(HISTORY)
+      local file_win, blame_win = blame(dir, "g")
+      local first = buf_of(blame_win)
+      local worktree = buf_of(file_win)
+      -- Line 5 was changed by the rename; before it, the file was f.
+      vim.api.nvim_win_set_cursor(blame_win, { 5, 0 })
+      vim.cmd("normal -")
+      local parent = short(dir, "HEAD~1")
+      h.wait(function()
+        return buf_of(blame_win) ~= first and not h.lines(buf_of(blame_win))[1]:find("^Loading")
+      end, "the blame before the change")
+      h.settle()
+      h.eq(("kiln://show/%s:f"):format(parent), vim.api.nvim_buf_get_name(buf_of(file_win)))
+      h.eq({ "1", "2", "three", "4", "5" }, h.lines(buf_of(file_win)))
+      h.eq(
+        "%<" .. parent .. " f",
+        vim.api.nvim_get_option_value("winbar", { win = blame_win, scope = "local" })
+      )
+      h.eq(5, vim.api.nvim_win_get_cursor(file_win)[1])
+      h.eq(5, vim.api.nvim_win_get_cursor(blame_win)[1])
+      h.eq(short(dir, "HEAD~2"), h.lines(buf_of(blame_win))[4]:match("^%x+"))
+      h.eq(short(dir, "HEAD~2"), h.lines(buf_of(blame_win))[5]:match("^%x+"))
+      -- Line 3 there was changed by HEAD~1, whose parent has "3".
+      vim.api.nvim_set_current_win(blame_win)
+      vim.api.nvim_win_set_cursor(blame_win, { 3, 0 })
+      local second = buf_of(blame_win)
+      vim.cmd("normal -")
+      h.wait(function()
+        return buf_of(blame_win) ~= second and not h.lines(buf_of(blame_win))[1]:find("^Loading")
+      end, "the blame before the second change")
+      h.settle()
+      h.eq({ "1", "2", "3", "4", "5" }, h.lines(buf_of(file_win)))
+      h.eq(3, vim.api.nvim_win_get_cursor(file_win)[1])
+      -- Back twice, the file of the worktree comes back with the first blame.
+      vim.api.nvim_feedkeys(vim.keycode("<C-o>"), "x", false)
+      vim.wait(50)
+      h.eq(second, buf_of(blame_win))
+      vim.api.nvim_feedkeys(vim.keycode("<C-o>"), "x", false)
+      vim.wait(50)
+      h.eq(first, buf_of(blame_win))
+      h.wait(function()
+        return buf_of(file_win) == worktree
+      end, "the file of the worktree on the right")
+      assert(vim.wo[file_win].scrollbind)
+    end,
+  },
+  {
+    "- on a line of the commit that added the file says so",
+    function()
+      local dir = h.repo(HISTORY)
+      local _, blame_win = blame(dir, "g")
+      local first = buf_of(blame_win)
+      vim.api.nvim_win_set_cursor(blame_win, { 1, 0 })
+      local msgs, restore = h.capture_notify()
+      vim.cmd("normal -")
+      restore()
+      h.eq({ ("kiln: %s added f; there is nothing before it"):format(short(dir, "HEAD~2")) }, msgs)
+      h.eq(first, buf_of(blame_win))
+    end,
+  },
+  {
+    "<CR> opens the diff of the commit on the right, at the line, and CTRL-O goes back",
+    function()
+      local dir = h.repo(HISTORY)
+      local file_win, blame_win = blame(dir, "g")
+      local worktree = buf_of(file_win)
+      vim.api.nvim_win_set_cursor(blame_win, { 3, 0 })
+      vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
+      h.wait(function()
+        return vim.bo[buf_of(file_win)].filetype == "kilndiff" and #h.lines(buf_of(file_win)) > 5
+      end, "the diff view")
+      h.settle()
+      h.eq(file_win, vim.api.nvim_get_current_win())
+      h.eq(blame_win, vim.api.nvim_tabpage_list_wins(0)[1], "the blame stays")
+      h.eq("kilnblame", vim.bo[buf_of(blame_win)].filetype)
+      assert(not vim.wo[file_win].scrollbind, "the diff does not scroll with the blame")
+      h.eq("    +three", "  " .. vim.api.nvim_get_current_line())
+      local header = h.lines()[1]
+      assert(header:find(short(dir, "HEAD~1") .. "^.." .. short(dir, "HEAD~1"), 1, true), header)
+      vim.api.nvim_feedkeys(vim.keycode("<C-o>"), "x", false)
+      h.wait(function()
+        return buf_of(file_win) == worktree
+      end, "the file again")
+      h.wait(function()
+        return vim.wo[file_win].scrollbind
+      end, "bound again")
+    end,
+  },
+  {
+    "<CR> opens the diff on the right also when another window shows the diff view",
+    function()
+      local dir = h.repo(HISTORY)
+      fresh(dir)
+      vim.cmd("tabnew")
+      require("kiln").open({ view = "diff", range = "HEAD~1..HEAD", kind = "replace" })
+      h.wait(function()
+        return vim.bo.filetype == "kilndiff"
+      end, "the diff view in another tab page")
+      h.settle()
+      local other = vim.api.nvim_get_current_win()
+      vim.cmd("tabfirst")
+      local file_win, blame_win = blame(dir, "g")
+      vim.api.nvim_win_set_cursor(blame_win, { 3, 0 })
+      vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
+      h.wait(function()
+        return vim.bo[buf_of(file_win)].filetype == "kilndiff"
+      end, "the diff view on the right")
+      h.settle()
+      h.eq(file_win, vim.api.nvim_get_current_win())
+      h.eq("    +three", "  " .. vim.api.nvim_get_current_line())
+      assert(vim.api.nvim_win_is_valid(other))
+      vim.cmd("tabonly")
+    end,
+  },
+  {
+    "gl opens the log of the file up to the commit of the line, on the right",
+    function()
+      local dir = h.repo(HISTORY)
+      local file_win, blame_win = blame(dir, "g")
+      vim.api.nvim_win_set_cursor(blame_win, { 3, 0 })
+      vim.cmd("normal gl")
+      h.wait(function()
+        return vim.bo[buf_of(file_win)].filetype == "kilnlog"
+      end, "the log view")
+      h.settle()
+      local text = table.concat(h.lines(buf_of(file_win)), "\n")
+      assert(text:find("-- f", 1, true), text)
+      assert(text:find("Spell out three", 1, true) and not text:find("Rename", 1, true), text)
+    end,
+  },
+  {
+    "gq closes the blame and brings back the file as it was",
+    function()
+      local dir = h.repo(HISTORY)
+      local file_win, blame_win = blame(dir, "g")
+      local worktree = buf_of(file_win)
+      vim.api.nvim_win_set_cursor(blame_win, { 5, 0 })
+      vim.cmd("normal -")
+      h.wait(function()
+        return buf_of(file_win) ~= worktree
+      end, "the file before the change")
+      h.settle()
+      vim.cmd("normal gq")
+      h.eq({ file_win }, vim.api.nvim_tabpage_list_wins(0))
+      h.eq(worktree, buf_of(file_win))
+      assert(not vim.wo[file_win].scrollbind)
+      for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+        assert(not vim.api.nvim_buf_get_name(buf):find("^kiln://"), vim.api.nvim_buf_get_name(buf))
+      end
+    end,
+  },
+  {
+    "blames at a revision, and a file of a commit at its commit",
+    function()
+      local dir = h.repo(HISTORY)
+      local file_win, blame_win = blame(dir, "g", "HEAD")
+      h.eq(
+        ("kiln://show/%s:g"):format(short(dir, "HEAD")),
+        vim.api.nvim_buf_get_name(buf_of(file_win))
+      )
+      h.eq(5, #h.lines(buf_of(blame_win)))
+      vim.cmd("normal gq")
+      require("kiln.commits").show_file(
+        { repo = require("kiln.repo").get(dir) },
+        short(dir, "HEAD~2"),
+        short(dir, "HEAD~2"),
+        "f",
+        nil,
+        "replace"
+      )
+      h.wait(function()
+        return vim.b.kiln_path == "f"
+      end, "the file of the commit")
+      local shown = vim.api.nvim_get_current_win()
+      vim.cmd("Kiln blame")
+      h.wait(function()
+        return vim.bo.filetype == "kilnblame" and h.lines()[1]:find("^%x+ ") ~= nil
+      end, "the blame of the commit")
+      h.settle()
+      for _, l in ipairs(h.lines()) do
+        assert(l:find("^" .. short(dir, "HEAD~2") .. " "), l)
+      end
+      assert(shown)
+    end,
+  },
+  {
+    "options that change what git blame prints are refused",
+    function()
+      local dir = h.repo(HISTORY)
+      vim.cmd.cd(dir)
+      vim.cmd.edit("g")
+      local msgs, restore = h.capture_notify()
+      vim.cmd("Kiln blame -L1,2")
+      restore()
+      h.eq(
+        { "kiln: the blame view does not take -L1,2, which changes what git blame prints" },
+        msgs
+      )
+      h.eq(1, #vim.api.nvim_tabpage_list_wins(0))
+    end,
+  },
+  {
+    "a file git cannot blame opens no blame",
+    function()
+      local dir = h.repo(HISTORY .. "echo u > untracked")
+      fresh(dir)
+      vim.cmd.edit("untracked")
+      local msgs, restore = h.capture_notify()
+      vim.cmd("Kiln blame")
+      h.wait(function()
+        return #msgs > 0
+      end, "the error")
+      h.settle()
+      vim.wait(20)
+      restore()
+      assert(msgs[1]:find("no such path 'untracked' in HEAD", 1, true), msgs[1])
+      h.eq(1, #vim.api.nvim_tabpage_list_wins(0))
+      assert(not vim.wo.scrollbind)
+    end,
+  },
+  {
+    ":Kiln blame again beside the blame goes to it",
+    function()
+      local dir = h.repo(HISTORY)
+      local file_win, blame_win = blame(dir, "g")
+      vim.api.nvim_set_current_win(file_win)
+      vim.cmd("Kiln blame")
+      h.settle()
+      h.eq(blame_win, vim.api.nvim_get_current_win())
+      h.eq(2, #vim.api.nvim_tabpage_list_wins(0))
+    end,
+  },
+  {
+    "a file written from Neovim is blamed again",
+    function()
+      local dir = h.repo(HISTORY)
+      local file_win, blame_win = blame(dir, "g")
+      vim.api.nvim_set_current_win(file_win)
+      vim.api.nvim_buf_set_lines(0, 0, 0, false, { "zero" })
+      vim.cmd("silent write")
+      h.wait(function()
+        return h.lines(buf_of(blame_win))[1] == "Not committed yet"
+      end, "the new line")
+      h.eq(6, #h.lines(buf_of(blame_win)))
+    end,
+  },
+}

@@ -11,6 +11,9 @@ configured from a single Lua table.
 - **Buffers, not menus.** Commands run from keys, most of them grouped by
   area under one prefix, such as `c` for commits and `r` for history. `g?`
   lists the keys of a view.
+- **Blame that goes back.** `:Kiln blame` shows the commit of each line
+  beside the file, `-` blames the file as it was before the change of a
+  line, and `<CR>` opens the diff of its commit.
 - **Fine-grained.** Stage, unstage and discard files, hunks or the lines of a
   visual selection.
 - **History from the views.** Take files, hunks or lines out of an old commit,
@@ -32,7 +35,7 @@ is a buffer away.
 
 It is written for those who like working in the buffers of fugitive and want
 the log and history editing to work the same way. It does not cover all of
-fugitive, such as blame, and the two can be installed together.
+fugitive, and the two can be installed together.
 
 ## Tour
 
@@ -100,6 +103,7 @@ key of the view you are in.
 :Kiln branch                  " branch view
 :Kiln diff main...HEAD        " what the current branch changed
 :Kiln diffsplit [rev]         " the current file beside the index or rev
+:Kiln blame [rev]             " the commit of each line of the current file
 :Kiln git <args>              " any git command; log, show, diff in a buffer
 ```
 

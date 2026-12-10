@@ -422,6 +422,8 @@ function M.show_file(owner, rev, label, path, lnum, kind)
       buf = vim.api.nvim_create_buf(false, true)
       vim.api.nvim_buf_set_name(buf, name)
       require("kiln.repo").mark(buf, owner.repo.root)
+      -- :Kiln blame there blames the file at that revision.
+      vim.b[buf].kiln_rev = rev
       vim.b[buf].kiln_path = path
       vim.bo[buf].bufhidden = "wipe"
       local ft = vim.filetype.match({ filename = path, buf = buf })

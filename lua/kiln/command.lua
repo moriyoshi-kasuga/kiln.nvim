@@ -4,7 +4,7 @@ local config = require("kiln.config")
 
 local M = {}
 
-local SUBCOMMANDS = { "status", "log", "branch", "diff", "diffsplit", "commit", "output" }
+local SUBCOMMANDS = { "status", "log", "branch", "diff", "diffsplit", "blame", "commit", "output" }
 
 ---The kind of a `kind={kind}` argument, if `a` is one.
 ---@param a string
@@ -13,7 +13,7 @@ local function kind_arg(a)
   return a:match("^kind=(.*)$")
 end
 
----Run `:Kiln [status|log|branch|diff|diffsplit|commit|output] [-v] [kind={kind}]`
+---Run `:Kiln [status|log|branch|diff|diffsplit|blame|commit|output] [-v] [kind={kind}]`
 ---or `:Kiln git <args>`.
 ---@param args string[]
 ---@param raw? string the unsplit arguments, used for `git` so quotes are honored
@@ -59,6 +59,11 @@ function M.run(args, raw)
     elseif opts.view == "diff" and not opts.range then
       opts.range = a
     elseif opts.view == "diffsplit" and not opts.rev then
+      opts.rev = a
+    elseif opts.view == "blame" and vim.startswith(a, "-") then
+      opts.flags = opts.flags or {}
+      table.insert(opts.flags, a)
+    elseif opts.view == "blame" and not opts.rev then
       opts.rev = a
     elseif a == "log" then
       opts.view = a
@@ -129,10 +134,13 @@ function M.complete(arglead, cmdline)
   words = vim.tbl_filter(function(w)
     return not kind_arg(w) or w == arglead
   end, words)
-  if vim.startswith(arglead, "kind=") and words[2] ~= "diffsplit" then
+  if vim.startswith(arglead, "kind=") and words[2] ~= "diffsplit" and words[2] ~= "blame" then
     return matching(kinds(), arglead)
   end
-  local rev_args = words[2] == "log" or words[2] == "diff" or words[2] == "diffsplit"
+  local rev_args = words[2] == "log"
+    or words[2] == "diff"
+    or words[2] == "diffsplit"
+    or words[2] == "blame"
   if rev_args and (#words > 2 or arglead == "") then
     local before = vim.list_slice(words, 3, arglead == "" and #words or #words - 1)
     if vim.list_contains(before, "--") then
@@ -155,6 +163,15 @@ function M.complete(arglead, cmdline)
       -- One revision, and no kind: it opens a tab page.
       if #words > 3 or (#words == 3 and arglead == "") then
         return {}
+      end
+      return matching(refs, arglead)
+    end
+    if words[2] == "blame" then
+      -- Options of git blame, and one revision; no kind.
+      for _, w in ipairs(before) do
+        if not vim.startswith(w, "-") then
+          return {}
+        end
       end
       return matching(refs, arglead)
     end

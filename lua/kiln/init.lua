@@ -23,7 +23,7 @@ local function check_git()
 end
 
 ---@class kiln.OpenOpts
----@field view? "status"|"log"|"branch"|"diff"|"diffsplit"|"commit"|"output"
+---@field view? "status"|"log"|"branch"|"diff"|"diffsplit"|"blame"|"commit"|"output"
 ---@field kind? kiln.Kind
 ---@field verbose? boolean commit only
 ---@field root? string repository root; detected from the current buffer when omitted
@@ -32,7 +32,10 @@ end
 ---  of git log such as --all
 ---@field paths? string[] log only: the paths to limit it to, relative to the root or absolute
 ---@field rev? string diffsplit only: the revision to compare the file with (the index when
----  omitted)
+---  omitted); blame only: the commit to blame the file at (the worktree when omitted)
+---@field flags? string[] blame only: options of git blame, such as -w
+---@field focus? { path: string, lnum: integer } internal, diff only: the line of a file to
+---  show expanded, a line of the file on the right side
 
 ---The path `p`, absolute or relative to `root`, made relative to `root`: "."
 ---for the root itself, and still absolute when it is outside.
@@ -109,6 +112,42 @@ function M.open(opts)
     require("kiln.diffsplit").open_file(repo, path, opts.rev)
     return
   end
+  if view == "blame" then
+    if opts.kind then
+      vim.notify("kiln: blame opens beside the file and takes no kind", vim.log.levels.ERROR)
+      return
+    end
+    if opts.rev and vim.startswith(opts.rev, "-") then
+      vim.notify("kiln: a revision cannot start with -: " .. opts.rev, vim.log.levels.ERROR)
+      return
+    end
+    local blame = require("kiln.views.blame")
+    local bad = blame.unsupported(opts.flags or {})
+    if bad then
+      vim.notify(
+        ("kiln: the blame view does not take %s, which changes what git blame prints"):format(bad),
+        vim.log.levels.ERROR
+      )
+      return
+    end
+    -- A file of a commit that kiln shows is blamed at that commit.
+    local rev, path = opts.rev, vim.b.kiln_path
+    if path then
+      rev = rev or vim.b.kiln_rev
+    else
+      local name = vim.api.nvim_buf_get_name(0)
+      path = vim.bo.buftype == "" and name ~= "" and relative(root, name) or nil
+      if path == "." or (path and vim.startswith(path, "/")) then
+        path = nil
+      end
+    end
+    if not path then
+      vim.notify("kiln: blame needs a file of the repository", vim.log.levels.ERROR)
+      return
+    end
+    blame.open(repo, { path = path, rev = rev, flags = opts.flags })
+    return
+  end
   if view == "diff" and not opts.range then
     vim.notify("kiln: diff needs a range, e.g. :Kiln diff main...HEAD", vim.log.levels.ERROR)
     return
@@ -130,6 +169,18 @@ function M.open(opts)
     vim.notify("kiln: unknown view " .. view, vim.log.levels.ERROR)
     return
   end
+  -- What the blame view opens takes the place of the file beside it, even
+  -- when another window displays it.
+  local here = false
+  local from = require("kiln.view").of_buf(vim.api.nvim_get_current_buf())
+  if from and from.name == "blame" then
+    local win = (from --[[@as kiln.BlameView]]):file_win()
+    if win then
+      vim.api.nvim_set_current_win(win)
+      opts.kind = "replace"
+      here = true
+    end
+  end
   local v = repo.views[view]
   if not v or not v:valid() then
     v = require("kiln.views." .. view).new(repo)
@@ -137,6 +188,9 @@ function M.open(opts)
   end
   if view == "diff" then
     v:set_range(require("kiln.views.diff").parse_range(opts.range))
+    if opts.focus then
+      v:focus(opts.focus.path, opts.focus.lnum)
+    end
   end
   if view == "log" then
     local paths = {}
@@ -146,7 +200,7 @@ function M.open(opts)
     end
     v:set_args({ revs = opts.revs, paths = paths })
   end
-  v:show(opts.kind)
+  v:show(opts.kind, here)
   require("kiln.watch").ensure(repo)
   v:refresh()
 end

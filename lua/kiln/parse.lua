@@ -535,4 +535,57 @@ function M.rewritten(text)
   return map
 end
 
+---@class kiln.BlameLine
+---@field hash string the commit that last changed the line, all zeros when not committed
+---@field orig integer the number of the line in the file of that commit
+---@field path string the path of the file in that commit
+---@field previous? { hash: string, path: string } the parent and the path in it, when the
+---  file was there before the commit
+
+---Parse `git blame --porcelain`: one entry per line of the file, in order.
+---git gives the details of a commit, `previous` included, only the first
+---time it names the commit, and `filename` only when it changes.
+---@param out string
+---@return kiln.BlameLine[]
+function M.blame(out)
+  local lines = {}
+  local seen = {} ---@type table<string, { path?: string, previous?: { hash: string, path: string } }>
+  local cur ---@type { hash: string, orig: integer }?
+  for line in vim.gsplit(out, "\n", { plain = true }) do
+    if line:sub(1, 1) == "\t" then
+      if cur then
+        local info = seen[cur.hash]
+        table.insert(lines, {
+          hash = cur.hash,
+          orig = cur.orig,
+          path = info.path,
+          previous = info.previous,
+        })
+        cur = nil
+      end
+    elseif cur then
+      local info = seen[cur.hash]
+      local key, value = line:match("^(%S+) (.*)$")
+      if key == "filename" then
+        info.path = M.unquote(value)
+      elseif key == "previous" then
+        local hash, path = value:match("^(%x+) (.*)$")
+        if hash then
+          info.previous = { hash = hash, path = M.unquote(path) }
+        end
+      end
+    else
+      local hash, orig = line:match("^(%x+) (%d+) %d+")
+      if hash and #hash >= 40 then
+        cur = {
+          hash = hash,
+          orig = tonumber(orig) --[[@as integer]],
+        }
+        seen[hash] = seen[hash] or {}
+      end
+    end
+  end
+  return lines
+end
+
 return M

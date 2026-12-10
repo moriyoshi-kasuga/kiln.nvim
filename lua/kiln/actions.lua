@@ -183,7 +183,7 @@ function M.toggle(ctx)
 end
 
 local function is_hunk(n)
-  return n.kind == "hunk" or n.hunk_header == true
+  return n.kind == "hunk" or n.hunk_header == true or n.run_start == true
 end
 
 local function is_file(n)
@@ -457,7 +457,11 @@ function M.log_view(ctx)
   local file = ctx.files[1]
   local n = ctx._view.nodes[ctx.range[1]]
   local b = branch_at(ctx)
-  if file then
+  if n and n.kind == "blame" then
+    -- The history of the file up to the commit of the line.
+    opts.revs = n.commit and { n.commit.hash } or nil
+    opts.paths = { n.path }
+  elseif file then
     opts.paths = { file.path }
   elseif n and n.commit and not n.commit.stash then
     opts.revs = { n.commit.hash }
@@ -499,6 +503,9 @@ local function open_diff(ctx, range)
   })
 end
 
+-- Lines that stand for a commit, which a selection takes as a whole.
+local COMMIT_KINDS = { commit = true, meta = true, blame = true }
+
 ---The commits on the lines of the range (in visual mode) or under the cursor,
 ---newest first as the views list them; nil after saying why when a stash
 ---entry is among them.
@@ -514,7 +521,7 @@ local function commits_for_diff(ctx, key)
     if
       c
       and not seen[c.hash]
-      and (ctx.mode == "v" and (n.kind == "commit" or n.kind == "meta") or lnum == ctx.range[1])
+      and (ctx.mode == "v" and COMMIT_KINDS[n.kind] or lnum == ctx.range[1])
     then
       seen[c.hash] = true
       table.insert(list, c)
@@ -602,6 +609,13 @@ M.open_vsplit = open_in("vsplit")
 M.open_tab = open_in("tab")
 M.open_float = open_in("float")
 M.open_previous = open_in("previous")
+
+---Blame the file as it was before the change of the line under the cursor,
+---in the blame view.
+---@param ctx kiln.Ctx
+function M.reblame(ctx)
+  call(ctx, "reblame", ctx)
+end
 
 ---@param ctx kiln.Ctx
 function M.refresh(ctx)
@@ -773,7 +787,7 @@ local function commits_in(ctx)
   local list, seen = {}, {}
   for lnum = ctx.range[1], ctx.range[2] do
     local n = ctx._view.nodes[lnum]
-    if n and n.commit and (n.kind == "commit" or n.kind == "meta") and not seen[n.commit.hash] then
+    if n and n.commit and COMMIT_KINDS[n.kind] and not seen[n.commit.hash] then
       seen[n.commit.hash] = true
       table.insert(list, n.commit)
     end
@@ -1262,7 +1276,7 @@ end
 ---@param ctx kiln.Ctx
 function M.yank_path(ctx)
   local n = ctx._view.nodes[ctx.range[1]]
-  local path = n and (n.diff and n.diff.path or n.file and n.file.path)
+  local path = n and (n.diff and n.diff.path or n.file and n.file.path or n.path)
   if not path then
     ui.notify("no file under the cursor")
     return
@@ -1337,7 +1351,12 @@ function M.diff_split(ctx)
   local lnum = n and n.hunk and parse.new_side_lnum(n.hunk, n.index) ---@type integer|fun(): integer?|nil
   local c = n and n.commit
   local file = n and n.file
-  if c and file then
+  if c and n.kind == "blame" then
+    -- The file before and after the commit of the line.
+    local before = n.previous or { hash = c.hash .. "^", path = n.path }
+    left = { rev = before.hash, label = c.short .. "^", path = before.path }
+    right = { rev = c.hash, label = c.short, path = n.path }
+  elseif c and file then
     local name = c.stash or c.short
     left = { rev = c.hash .. "^", label = name .. "^", path = file.old_path or file.path }
     right = { rev = c.hash, label = name, path = file.path }

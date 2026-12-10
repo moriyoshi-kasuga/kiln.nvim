@@ -1,0 +1,822 @@
+-- The blame view: the commit that last changed each line of a file, in a
+-- window to the left of the file, scrolling with it. Blaming again from the
+-- line before its change (`-`) opens a blame buffer of its own in the same
+-- window, with the file as it was on the right, so that CTRL-O goes back to
+-- the previous one. What the view opens, such as the diff of a commit, takes
+-- the place of the file on the right.
+local View = require("kiln.view")
+local async = require("kiln.async")
+local git = require("kiln.git")
+local parse = require("kiln.parse")
+local ui = require("kiln.ui")
+
+local M = {}
+
+-- Width of the window until the lines are known.
+local START_WIDTH = 40
+
+local opened = 0
+
+-- The blames open, to find the one of a window.
+local sessions = {} ---@type table<kiln.BlameSession, true>
+
+---A number for each blame opened, naming its autocommands.
+---@return integer
+local function v_count()
+  opened = opened + 1
+  return opened
+end
+
+---@class kiln.BlameSession
+---@field repo kiln.Repo
+---@field blame_win integer
+---@field file_win integer
+---@field origin_buf integer the buffer the file window showed before
+---@field origin_view vim.fn.winsaveview.ret where it was in that buffer
+---@field saved table<string, any> options of the file window, set back when it is unbound
+---@field saved_winbar string the 'winbar' of the file window itself, set back when it is unbound
+---@field views kiln.BlameView[] every blame opened in the window, the first one first
+---@field shown? integer the blame buffer the blame window showed last
+---@field bound boolean the windows scroll together
+---@field group integer
+---@field done? boolean
+
+---@class kiln.BlameView: kiln.View
+---@field session kiln.BlameSession
+---@field path string path of the file, in `rev`
+---@field rev? string commit the file is blamed at; nil for the file of the worktree
+---@field label string `rev` short, or "worktree"
+---@field flags string[] options for git blame
+---@field file_buf integer the buffer shown on the right
+---@field entries kiln.BlameLine[]
+---@field commits table<string, kiln.Commit>
+---@field loaded boolean
+---@field error? string
+---@field width? integer display width of the longest line
+local Blame = setmetatable({}, { __index = View })
+Blame.__index = Blame
+
+-- Options of git blame that change what it prints or which lines it blames,
+-- which kiln reads line by line.
+local UNSUPPORTED = { "-L", "--reverse", "--contents", "--incremental", "--porcelain", "-p" }
+
+---The first of `flags` that the blame view cannot take, if any.
+---@param flags string[]
+---@return string?
+function M.unsupported(flags)
+  for _, f in ipairs(flags) do
+    for _, opt in ipairs(UNSUPPORTED) do
+      if f == opt or vim.startswith(f, opt .. "=") or (opt == "-L" and vim.startswith(f, "-L")) then
+        return f
+      end
+    end
+  end
+end
+
+---@param hash string
+---@return boolean
+local function uncommitted(hash)
+  return hash:match("^0+$") ~= nil
+end
+
+---The text of `buf` as git would read it from the file Vim writes.
+---@param buf integer
+---@return string
+local function buffer_text(buf)
+  local nl = vim.bo[buf].fileformat == "dos" and "\r\n" or "\n"
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  local text = table.concat(lines, nl)
+  if (vim.bo[buf].eol or vim.bo[buf].fixeol) and not (#lines == 1 and lines[1] == "") then
+    text = text .. nl
+  end
+  return text
+end
+
+---A read-only buffer of `path` as it is in `rev`, kept while hidden so that
+---going back to a blame finds it. Inside kiln.async.run.
+---@param repo kiln.Repo
+---@param rev string full hash
+---@param label string
+---@param path string
+---@return integer? buf, string? err
+local function show_buffer(repo, rev, label, path)
+  local name = ("kiln://show/%s:%s"):format(label, path)
+  local buf = ui.buf_named(name)
+  if buf and vim.api.nvim_buf_is_loaded(buf) then
+    vim.bo[buf].bufhidden = "hide"
+    return buf
+  end
+  -- As bytes, so that CRLF line endings can be told and taken off.
+  local res = repo:git({ "cat-file", "blob", rev .. ":" .. path }, { read = true, binary = true })
+  if res.code ~= 0 then
+    return nil, git.summary(res)
+  end
+  local text, eol = res.stdout:gsub("\n$", "")
+  local lines = vim.split(text, "\n", { plain = true })
+  if require("kiln.diffsplit").dos(lines, eol > 0) then
+    lines = vim.tbl_map(function(l)
+      return (l:gsub("\r$", ""))
+    end, lines)
+  end
+  if buf then
+    vim.api.nvim_buf_delete(buf, { force = true })
+  end
+  buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_name(buf, name)
+  require("kiln.repo").mark(buf, repo.root)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.bo[buf].modifiable = false
+  vim.bo[buf].readonly = true
+  vim.bo[buf].bufhidden = "hide"
+  vim.b[buf].kiln_rev = rev
+  vim.b[buf].kiln_path = path
+  local ft = vim.filetype.match({ filename = path, buf = buf })
+  if ft then
+    vim.bo[buf].filetype = ft
+  end
+  return buf
+end
+
+---The name of a new blame buffer: unique, since the same file at the same
+---commit may be blamed in two windows.
+---@param label string
+---@param path string
+---@return string
+local function blame_name(label, path)
+  local name = ("kiln://blame/%s:%s"):format(label, path)
+  local n = 1
+  while ui.buf_named(name) do
+    n = n + 1
+    name = ("kiln://blame/%s:%s#%d"):format(label, path, n)
+  end
+  return name
+end
+
+---@param session kiln.BlameSession
+---@param buf integer
+---@return kiln.BlameView?
+local function view_of(session, buf)
+  for _, v in ipairs(session.views) do
+    if v.buf == buf then
+      return v
+    end
+  end
+end
+
+---@param win integer
+---@return boolean
+local function valid_win(win)
+  return vim.api.nvim_win_is_valid(win)
+end
+
+---Options the file window has while it scrolls with the blame: lines that
+---wrap or fold would not stay beside their blame.
+local FILE_OPTS = { scrollbind = true, wrap = false, foldenable = false }
+
+---The 'winbar' of `win` itself, empty when it takes the global one.
+---@param win integer
+---@return string
+local function get_winbar(win)
+  return vim.api.nvim_get_option_value("winbar", { win = win, scope = "local" })
+end
+
+---@param win integer
+---@param value string
+local function set_winbar(win, value)
+  vim.api.nvim_set_option_value("winbar", value, { win = win, scope = "local" })
+end
+
+---@param text string
+---@return string
+local function escape(text)
+  return (text:gsub("%%", "%%%%"))
+end
+
+---Show above the blame which commit and file it blames, and above the file
+---the subject of the commit of the cursor line, which the lines of the blame
+---leave out to stay narrow. Both windows have a winbar while they scroll
+---together, so that their lines stay beside each other.
+---@param s kiln.BlameSession
+local function show_bars(s)
+  if s.done or not valid_win(s.blame_win) then
+    return
+  end
+  local v = view_of(s, vim.api.nvim_win_get_buf(s.blame_win))
+  if not v then
+    return
+  end
+  set_winbar(s.blame_win, "%<" .. escape(v.label .. " " .. v.path))
+  if not s.bound or not valid_win(s.file_win) then
+    return
+  end
+  local lnum = vim.api.nvim_win_get_cursor(s.blame_win)[1]
+  local n = v.nodes[lnum]
+  local bar = " "
+  local c = n and n.commit --[[@as kiln.Commit?]]
+  if c then
+    bar = ("%%<%%#%s#%s%%* %s"):format(ui.hash_group(c.hash), c.short, escape(c.subject))
+  elseif n then
+    bar = "Not committed yet"
+  end
+  set_winbar(s.file_win, bar)
+end
+
+---Put the blame window at the lines the file window shows, its cursor on the
+---cursor line of the file.
+---@param s kiln.BlameSession
+local function align(s)
+  if not s.bound then
+    return
+  end
+  local fv = vim.api.nvim_win_call(s.file_win, vim.fn.winsaveview)
+  local buf = vim.api.nvim_win_get_buf(s.blame_win)
+  local last = vim.api.nvim_buf_line_count(buf)
+  vim.wo[s.blame_win].scrollbind = false
+  vim.wo[s.file_win].scrollbind = false
+  vim.api.nvim_win_call(s.blame_win, function()
+    vim.fn.winrestview({
+      lnum = math.min(fv.lnum, last),
+      topline = math.min(fv.topline, last),
+      col = 0,
+    })
+  end)
+  vim.wo[s.blame_win].scrollbind = true
+  vim.wo[s.file_win].scrollbind = true
+end
+
+---Bind the two windows when the blame window shows a blame of the session
+---and the file window its file; unbind them otherwise.
+---@param s kiln.BlameSession
+local function update(s)
+  if s.done or not valid_win(s.blame_win) or not valid_win(s.file_win) then
+    return
+  end
+  local bbuf = vim.api.nvim_win_get_buf(s.blame_win)
+  local v = view_of(s, bbuf)
+  -- Another blame came into the blame window, as CTRL-O brings one back:
+  -- its file comes with it.
+  if v and bbuf ~= s.shown and v.file_buf and vim.api.nvim_buf_is_valid(v.file_buf) then
+    if vim.api.nvim_win_get_buf(s.file_win) ~= v.file_buf then
+      vim.api.nvim_win_set_buf(s.file_win, v.file_buf)
+    end
+  end
+  s.shown = v and bbuf or s.shown
+  local bind = v ~= nil and vim.api.nvim_win_get_buf(s.file_win) == v.file_buf
+  if bind == s.bound then
+    if bind then
+      align(s)
+    end
+    show_bars(s)
+    return
+  end
+  s.bound = bind
+  if bind then
+    for opt, value in pairs(FILE_OPTS) do
+      vim.wo[s.file_win][opt] = value
+    end
+    align(s)
+  else
+    vim.wo[s.blame_win].scrollbind = false
+    for opt, value in pairs(s.saved) do
+      vim.wo[s.file_win][opt] = value
+    end
+    set_winbar(s.file_win, s.saved_winbar)
+  end
+  show_bars(s)
+end
+
+---Close the blame: its window, its buffers, and on the right the file as it
+---was before when the right shows a file the blame brought.
+---@param s kiln.BlameSession
+local function finish(s)
+  if s.done then
+    return
+  end
+  s.done = true
+  sessions[s] = nil
+  vim.api.nvim_del_augroup_by_id(s.group)
+  local files = {} ---@type table<integer, boolean>
+  for _, v in ipairs(s.views) do
+    files[v.file_buf] = true
+  end
+  if valid_win(s.file_win) then
+    local cur = vim.api.nvim_win_get_buf(s.file_win)
+    if files[cur] and vim.api.nvim_buf_is_valid(s.origin_buf) then
+      vim.api.nvim_win_set_buf(s.file_win, s.origin_buf)
+      vim.api.nvim_win_call(s.file_win, function()
+        vim.fn.winrestview(s.origin_view)
+      end)
+    end
+    -- After the buffer: a buffer shown in the window before brings back the
+    -- window options it had then.
+    for opt, value in pairs(s.saved) do
+      vim.wo[s.file_win][opt] = value
+    end
+    set_winbar(s.file_win, s.saved_winbar)
+  end
+  if valid_win(s.blame_win) and view_of(s, vim.api.nvim_win_get_buf(s.blame_win)) then
+    if #vim.api.nvim_list_wins() > 1 then
+      vim.api.nvim_win_close(s.blame_win, true)
+    end
+  end
+  for _, v in ipairs(s.views) do
+    if vim.api.nvim_buf_is_valid(v.buf) then
+      vim.api.nvim_buf_delete(v.buf, { force = true })
+    end
+  end
+  for buf in pairs(files) do
+    if
+      buf ~= s.origin_buf
+      and vim.api.nvim_buf_is_valid(buf)
+      and vim.startswith(vim.api.nvim_buf_get_name(buf), "kiln://show/")
+      and #vim.fn.win_findbuf(buf) == 0
+    then
+      vim.api.nvim_buf_delete(buf, { force = true })
+    end
+  end
+end
+
+---@param s kiln.BlameSession
+local function watch(s)
+  local function sync_cursor(from, to)
+    if not s.bound or not valid_win(to) then
+      return
+    end
+    local lnum = vim.api.nvim_win_get_cursor(from)[1]
+    local last = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(to))
+    local col = vim.api.nvim_win_get_cursor(to)[2]
+    pcall(vim.api.nvim_win_set_cursor, to, { math.min(lnum, last), col })
+  end
+  vim.api.nvim_create_autocmd("CursorMoved", {
+    group = s.group,
+    callback = function()
+      local win = vim.api.nvim_get_current_win()
+      if win == s.blame_win then
+        sync_cursor(s.blame_win, s.file_win)
+      elseif win == s.file_win then
+        sync_cursor(s.file_win, s.blame_win)
+      else
+        return
+      end
+      show_bars(s)
+    end,
+  })
+  vim.api.nvim_create_autocmd("BufWinEnter", {
+    group = s.group,
+    callback = function()
+      vim.schedule(function()
+        update(s)
+      end)
+    end,
+  })
+  vim.api.nvim_create_autocmd("WinClosed", {
+    group = s.group,
+    callback = function(ev)
+      local win = tonumber(ev.match)
+      if win == s.blame_win or win == s.file_win then
+        vim.schedule(function()
+          finish(s)
+        end)
+      end
+    end,
+  })
+  -- A file written from Neovim is blamed again; other changes of the
+  -- repository refresh it as they refresh the other views.
+  vim.api.nvim_create_autocmd("BufWritePost", {
+    group = s.group,
+    callback = function(ev)
+      for _, v in ipairs(s.views) do
+        if not v.rev and v.file_buf == ev.buf then
+          v:changed()
+        end
+      end
+    end,
+  })
+end
+
+---@param s kiln.BlameSession
+---@param file_buf integer
+---@param path string
+---@param rev? string full hash
+---@param label string
+---@param flags string[]
+---@return kiln.BlameView
+local function new_view(s, file_buf, path, rev, label, flags)
+  local self = View.new(Blame, "blame", s.repo, blame_name(label, path)) --[[@as kiln.BlameView]]
+  self.session = s
+  self.path = path
+  self.rev = rev
+  self.label = label
+  self.flags = flags
+  self.file_buf = file_buf
+  self.entries = {}
+  self.commits = {}
+  self.loaded = false
+  -- Registered with the views of the repository, so that changes of the
+  -- repository refresh it.
+  local key = "blame:" .. self.buf
+  s.repo.views[key] = self
+  vim.api.nvim_create_autocmd("BufWipeout", {
+    buffer = self.buf,
+    once = true,
+    callback = function()
+      if s.repo.views[key] == self then
+        s.repo.views[key] = nil
+      end
+    end,
+  })
+  table.insert(s.views, self)
+  return self
+end
+
+---Set the options of the blame window.
+---@param win integer
+local function blame_window(win)
+  local wo = vim.wo[win]
+  wo.winfixwidth = true
+  wo.wrap = false
+  wo.number = false
+  wo.relativenumber = false
+  wo.foldenable = false
+  wo.foldcolumn = "0"
+  wo.signcolumn = "no"
+  wo.list = false
+  wo.spell = false
+  wo.cursorline = true
+end
+
+---@class kiln.BlameTarget
+---@field path string path in the repository
+---@field rev? string what to blame the file at; the worktree (with the buffer) when nil
+---@field flags? string[]
+
+---Open the blame of the file of the current window, which takes the right
+---side, with the blame to its left. Inside kiln.async.run.
+---@param repo kiln.Repo
+---@param target kiln.BlameTarget
+local function open(repo, target)
+  local file_win = vim.api.nvim_get_current_win()
+  -- The file already has its blame beside it.
+  for s in pairs(sessions) do
+    if s.file_win == file_win and valid_win(s.blame_win) then
+      vim.api.nvim_set_current_win(s.blame_win)
+      return
+    end
+  end
+  local origin_buf = vim.api.nvim_get_current_buf()
+  local origin_view = vim.fn.winsaveview()
+  local file_buf, rev, label = origin_buf, nil, "worktree"
+  if target.rev then
+    local res = repo:git(
+      { "rev-parse", "--verify", "-q", target.rev .. "^{commit}" },
+      { read = true }
+    )
+    if res.code ~= 0 then
+      ui.notify("unknown revision " .. target.rev, vim.log.levels.ERROR)
+      return
+    end
+    rev = vim.trim(res.stdout)
+    local short = repo:git({ "rev-parse", "--short", rev }, { read = true })
+    label = vim.trim(short.stdout)
+    if vim.b[origin_buf].kiln_rev ~= rev or vim.b[origin_buf].kiln_path ~= target.path then
+      local buf, err = show_buffer(repo, rev, label, target.path)
+      if not buf then
+        ui.notify(err or ("%s has no %s"):format(label, target.path), vim.log.levels.ERROR)
+        return
+      end
+      file_buf = buf
+    end
+  end
+  if not valid_win(file_win) then
+    return
+  end
+  local saved = {}
+  for opt in pairs(FILE_OPTS) do
+    saved[opt] = vim.wo[file_win][opt]
+  end
+  ---@type kiln.BlameSession
+  local s = {
+    repo = repo,
+    file_win = file_win,
+    blame_win = -1,
+    origin_buf = origin_buf,
+    origin_view = origin_view,
+    saved = saved,
+    saved_winbar = get_winbar(file_win),
+    views = {},
+    bound = false,
+    group = vim.api.nvim_create_augroup("kiln.blame." .. v_count(), { clear = true }),
+  }
+  sessions[s] = true
+  local v = new_view(s, file_buf, target.path, rev, label, target.flags or {})
+  vim.api.nvim_set_current_win(file_win)
+  if file_buf ~= origin_buf then
+    vim.api.nvim_win_set_buf(file_win, file_buf)
+    vim.api.nvim_win_set_cursor(
+      file_win,
+      { math.min(origin_view.lnum, vim.api.nvim_buf_line_count(file_buf)), 0 }
+    )
+  end
+  vim.cmd("leftabove vsplit")
+  s.blame_win = vim.api.nvim_get_current_win()
+  vim.api.nvim_win_set_buf(s.blame_win, v.buf)
+  -- The split took the jumps of the file window: CTRL-O in the blame window
+  -- goes back to the blames before only.
+  vim.cmd("clearjumps")
+  vim.api.nvim_win_set_width(s.blame_win, START_WIDTH)
+  blame_window(s.blame_win)
+  s.shown = v.buf
+  watch(s)
+  update(s)
+  require("kiln.watch").ensure(repo)
+  v:refresh()
+end
+
+---Open the blame of `target` beside the current window.
+---@param repo kiln.Repo
+---@param target kiln.BlameTarget
+function M.open(repo, target)
+  async.run(function()
+    open(repo, target)
+  end)
+end
+
+---Blame the file again, unless it is blamed at a commit and already was:
+---that blame never changes.
+function Blame:refresh()
+  self.generation = self.generation + 1
+  local gen = self.generation
+  if self.rev and self.loaded then
+    self:draw()
+    return
+  end
+  local contents
+  if not self.rev then
+    if not vim.api.nvim_buf_is_loaded(self.file_buf) then
+      return
+    end
+    -- What the buffer holds, so that lines not written yet are blamed as
+    -- not committed instead of shifting the others.
+    contents = buffer_text(self.file_buf)
+  end
+  async.run(function()
+    local args = { "blame", "--porcelain" }
+    vim.list_extend(args, self.flags)
+    if contents then
+      vim.list_extend(args, { "--contents", "-" })
+    end
+    if self.rev then
+      table.insert(args, self.rev)
+    end
+    vim.list_extend(args, { "--", self.path })
+    local res = self.repo:git(args, { read = true, stdin = contents })
+    local entries = res.code == 0 and parse.blame(res.stdout) or {}
+    local missing, seen = {}, {}
+    for _, e in ipairs(entries) do
+      if not uncommitted(e.hash) and not self.commits[e.hash] and not seen[e.hash] then
+        seen[e.hash] = true
+        table.insert(missing, e.hash)
+      end
+    end
+    local found = {}
+    if #missing > 0 then
+      local log = self.repo:git({
+        "log",
+        "--no-walk=unsorted",
+        "--stdin",
+        "--no-show-signature",
+        "--format=" .. parse.LOG_FORMAT,
+        "--decorate=full",
+        "--date=format:%Y-%m-%d %H:%M",
+      }, { read = true, stdin = table.concat(missing, "\n") .. "\n" })
+      if log.code == 0 then
+        for _, c in ipairs(parse.log(log.stdout)) do
+          found[c.hash] = c
+        end
+      end
+    end
+    if gen ~= self.generation or not self:valid() then
+      return
+    end
+    -- A file git cannot blame, such as one it does not track, opens no blame.
+    local s = self.session
+    if res.code ~= 0 and not self.loaded and #s.views == 1 then
+      ui.notify(git.summary(res), vim.log.levels.ERROR)
+      finish(s)
+      return
+    end
+    for hash, c in pairs(found) do
+      self.commits[hash] = c
+    end
+    self.error = res.code ~= 0 and git.summary(res) or nil
+    self.entries = entries
+    self.loaded = true
+    self:draw()
+  end)
+end
+
+---@return kiln.Line[]
+function Blame:build_lines()
+  local lines = {} ---@type kiln.Line[]
+  if self.error then
+    table.insert(lines, { chunks = { { self.error, "KilnOutputError" } } })
+    return lines
+  end
+  if not self.loaded then
+    table.insert(lines, { chunks = { { "Loading", "KilnInfo" } } })
+    return lines
+  end
+  -- Every line says which commit, when and who, even when the line above
+  -- says the same: a line read alone, or found by a search, tells it all.
+  -- The date has the same width on every line, as in fugitive, so that the
+  -- authors start in one column.
+  -- Each commit has a color of its own, as in fugitive, so that where one
+  -- ends shows.
+  local width = 0
+  local prev ---@type string?
+  for _, e in ipairs(self.entries) do
+    local c = self.commits[e.hash]
+    local chunks
+    if uncommitted(e.hash) then
+      chunks = { { "Not committed yet", "KilnInfo" } }
+    elseif c then
+      chunks = {
+        { c.short, ui.hash_group(c.hash) },
+        { " " },
+        { c.author_date:sub(1, 10), "KilnInfo" },
+        { " " },
+        { c.author_name },
+      }
+    else
+      chunks = { { e.hash:sub(1, 7), ui.hash_group(e.hash) } }
+    end
+    local text = table.concat(vim.tbl_map(function(ch)
+      return ch[1]
+    end, chunks))
+    width = math.max(width, vim.fn.strdisplaywidth(text))
+    table.insert(lines, {
+      chunks = chunks,
+      node = {
+        kind = "blame",
+        id = "l:" .. #lines + 1,
+        commit = c,
+        path = e.path or self.path,
+        orig = e.orig,
+        previous = e.previous,
+        run_start = e.hash ~= prev or nil,
+      },
+    })
+    prev = e.hash
+  end
+  self.width = width
+  return lines
+end
+
+---Draw the lines and fit the window to them, beside the lines of the file.
+function Blame:draw()
+  self:render(self:build_lines())
+  local s = self.session
+  if valid_win(s.blame_win) and vim.api.nvim_win_get_buf(s.blame_win) == self.buf then
+    local width = self.error and START_WIDTH or (self.width or START_WIDTH) + 1
+    width = math.min(width, math.floor(vim.o.columns / 2))
+    vim.api.nvim_win_set_width(s.blame_win, math.max(width, 10))
+    align(s)
+    show_bars(s)
+  end
+end
+
+---@param l1 integer
+---@param l2 integer
+---@return table[]
+function Blame:items(l1, l2)
+  local items = {}
+  for lnum = l1, l2 do
+    local n = self.nodes[lnum]
+    if n then
+      table.insert(items, n)
+    end
+  end
+  return items
+end
+
+---The window on the right, while it is there.
+---@return integer?
+function Blame:file_win()
+  local s = self.session
+  return not s.done and valid_win(s.file_win) and s.file_win or nil
+end
+
+---Open the diff view of the commit of the line under the cursor on the
+---right, at the line in its diff.
+---@param ctx kiln.Ctx
+function Blame:open(ctx)
+  local n = self.nodes[ctx.range[1]]
+  if not n then
+    return
+  end
+  local c = n.commit
+  if not c then
+    ui.notify("not committed yet")
+    return
+  end
+  require("kiln").open({
+    view = "diff",
+    root = self.repo.root,
+    range = c.short .. "^.." .. c.short,
+    focus = { path = n.path, lnum = n.orig },
+  })
+end
+
+---Where line `lnum` of the file after a change was before it: the line
+---itself when the change left it, else where the lines the change replaced
+---started. Inside kiln.async.run.
+---@param repo kiln.Repo
+---@param args string[] what to diff: revisions and paths
+---@param lnum integer
+---@return integer
+local function before_change(repo, args, lnum)
+  local diff = vim.list_extend({ "diff" }, git.DIFF_FLAGS)
+  vim.list_extend(diff, { "-U0", "--find-renames" })
+  vim.list_extend(diff, args)
+  local res = repo:git(diff, { read = true, diff = true })
+  local file = res.code == 0 and parse.diff(res.stdout)[1]
+  if not file then
+    return lnum
+  end
+  local back = vim.tbl_map(function(h)
+    return vim.tbl_extend("force", h, {
+      old_start = h.new_start,
+      old_count = h.new_count,
+      new_start = h.old_start,
+      new_count = h.old_count,
+    })
+  end, file.hunks)
+  return parse.map_lnum(back, lnum)
+end
+
+---Blame the file again as it was before the change of the line under the
+---cursor, in a buffer of its own in the same window, with that file on the
+---right. A line not committed yet is blamed at HEAD.
+---@param ctx kiln.Ctx
+function Blame:reblame(ctx)
+  local n = self.nodes[ctx.range[1]]
+  local s = self.session
+  local blame_win = self:win()
+  local file_win = self:file_win()
+  if not n or not blame_win or not file_win then
+    return
+  end
+  local c = n.commit
+  if c and not n.previous then
+    ui.notify(("%s added %s; there is nothing before it"):format(c.short, n.path))
+    return
+  end
+  local offset = ctx.range[1]
+    - vim.api.nvim_win_call(blame_win, function()
+      return vim.fn.line("w0")
+    end)
+  local repo = self.repo
+  async.run(function()
+    local rev, path, lnum
+    if c then
+      rev, path = n.previous.hash, n.previous.path
+      lnum = before_change(repo, { rev, c.hash, "--", path, n.path }, n.orig)
+    else
+      local head = repo:git({ "rev-parse", "--verify", "-q", "HEAD" }, { read = true })
+      if head.code ~= 0 then
+        ui.notify("no commit at HEAD")
+        return
+      end
+      rev, path = vim.trim(head.stdout), self.path
+      lnum = before_change(repo, { "HEAD", "--", path }, n.orig)
+    end
+    local short = vim.trim(repo:git({ "rev-parse", "--short", rev }, { read = true }).stdout)
+    local file_buf, err = show_buffer(repo, rev, short, path)
+    if not file_buf then
+      ui.notify(err or "", vim.log.levels.ERROR)
+      return
+    end
+    if s.done or not valid_win(s.blame_win) or not valid_win(s.file_win) then
+      return
+    end
+    local v = new_view(s, file_buf, path, rev, short, self.flags)
+    lnum = math.max(1, math.min(lnum, vim.api.nvim_buf_line_count(file_buf)))
+    vim.api.nvim_win_set_buf(s.file_win, file_buf)
+    vim.api.nvim_win_call(s.file_win, function()
+      vim.fn.winrestview({ lnum = lnum, topline = math.max(1, lnum - offset), col = 0 })
+    end)
+    vim.api.nvim_set_current_win(s.blame_win)
+    -- From the blame window itself, so that CTRL-O there comes back.
+    vim.api.nvim_win_set_buf(s.blame_win, v.buf)
+    blame_window(s.blame_win)
+    s.shown = v.buf
+    update(s)
+    v:refresh()
+  end)
+end
+
+function Blame:close()
+  finish(self.session)
+end
+
+return M

@@ -46,8 +46,8 @@ These hold for every feature.
 
 ## Scope
 
-- Views of the status, the log, the branches and the difference between two
-  revisions.
+- Views of the status, the log, the branches, the difference between two
+  revisions and the blame of a file.
 - A record of the git commands kiln ran, with what they printed.
 - Staging, unstaging and discarding files, hunks and lines.
 - Making commits and editing history, down to taking lines out of a commit
@@ -57,8 +57,8 @@ These hold for every feature.
 - Running any git command, with kiln as its editor, and reading what it
   prints in a buffer.
 
-May be added later: a blame view, the sides of a conflicted file in Vim's
-diff mode, tags in the branch view, and the reflog in the log view.
+May be added later: the sides of a conflicted file in Vim's diff mode, tags
+in the branch view, and the reflog in the log view.
 
 Left out unless users ask: a section of recent commits in the status view.
 

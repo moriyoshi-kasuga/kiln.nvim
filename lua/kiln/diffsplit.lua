@@ -115,6 +115,11 @@ local function scratch(repo, side, lines, editable, fileformat)
     if ft then
       vim.bo[buf].filetype = ft
     end
+    -- :Kiln blame there blames the file at that revision, and the index
+    -- as the buffer holds it.
+    if side.rev and side.rev ~= "" then
+      vim.b[buf].kiln_rev = side.rev
+    end
   elseif vim.bo[buf].modified then
     return buf
   end

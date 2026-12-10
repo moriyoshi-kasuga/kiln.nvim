@@ -62,11 +62,66 @@ local function diff_backgrounds()
   end
 end
 
+-- The groups of hashes in the blame, by the first six digits, made as they
+-- are first drawn.
+local hash_groups = {} ---@type table<string, true>
+
+---The colors of the hash of a commit, as fugitive picks them: the digits of
+---the hash in pairs, each the first digit then 15 minus it, toned down, for
+---GUI colors; a color of the 6x6x6 cube of 256 colors otherwise.
+---@param six string the first six digits of the hash
+---@return integer fg, integer ctermfg
+function M.hash_colors(six)
+  local d = {}
+  for i = 1, 6 do
+    d[i] = tonumber(six:sub(i, i), 16)
+  end
+  local fg = 0
+  for i = 1, 5, 2 do
+    local byte = d[i] * 16 + (15 - d[i])
+    fg = fg * 256 + math.floor(byte * 3 / 4) + 32
+  end
+  local function level(x)
+    return math.floor((x + 1) / 3)
+  end
+  local cterm = 16 + level(d[1]) * 36 + level(d[3]) * 6 + level(d[5])
+  -- Not quite black or white, which would not show on a dark or light background.
+  if cterm == 16 then
+    cterm = 235
+  elseif cterm == 231 then
+    cterm = 255
+  end
+  return fg, cterm
+end
+
+---@param six string
+local function define_hash_group(six)
+  local fg, cterm = M.hash_colors(six)
+  vim.api.nvim_set_hl(0, "KilnBlameHash" .. six, { fg = fg, ctermfg = cterm, default = true })
+end
+
+---The highlight group of the hash `hash` in the blame, with a color of its
+---own (KilnBlameHash and the first six digits).
+---@param hash string
+---@return string
+function M.hash_group(hash)
+  local six = hash:sub(1, 6):lower()
+  if not hash_groups[six] then
+    hash_groups[six] = true
+    define_hash_group(six)
+  end
+  return "KilnBlameHash" .. six
+end
+
 function M.setup_highlights()
   for group, link in pairs(HL) do
     vim.api.nvim_set_hl(0, group, { link = link, default = true })
   end
   diff_backgrounds()
+  -- A new colorscheme cleared them.
+  for six in pairs(hash_groups) do
+    define_hash_group(six)
+  end
 end
 
 ---@return integer win

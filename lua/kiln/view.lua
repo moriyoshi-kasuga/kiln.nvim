@@ -6,7 +6,7 @@ local ns = vim.api.nvim_create_namespace("kiln.view")
 
 ---@alias kiln.TextChunk { [1]: string, [2]?: string }
 
----@alias kiln.ViewName "status"|"log"|"branch"|"diff"
+---@alias kiln.ViewName "status"|"log"|"branch"|"diff"|"blame"
 
 ---@class kiln.Line
 ---@field chunks kiln.TextChunk[]
@@ -27,10 +27,15 @@ local ns = vim.api.nvim_create_namespace("kiln.view")
 ---@field index? integer line within `hunk`
 ---@field lnum? integer status: line in the worktree file of a conflict line
 ---@field hunk_header? boolean
+---@field run_start? boolean blame view: the first of the lines of one commit, which `]c` moves to
 ---@field commit? kiln.Commit
 ---@field branch? kiln.Branch
 ---@field parent? string branch view: id of the branch line a compare line belongs to
 ---@field diff? kiln.FileDiff diff view: the file of the line
+---@field path? string blame view: the path of the file in the commit of the line
+---@field orig? integer blame view: the number of the line in that commit
+---@field previous? { hash: string, path: string } blame view: the parent of that commit
+---  and the path of the file there
 
 ---@class kiln.View
 ---@field name kiln.ViewName
@@ -56,8 +61,9 @@ local by_buf = {}
 ---@param cls table subclass with build_lines() and items(l1, l2)
 ---@param name kiln.ViewName
 ---@param repo kiln.Repo
+---@param bufname? string name of the buffer, for a view that is not one per repository
 ---@return kiln.View
-function View.new(cls, name, repo)
+function View.new(cls, name, repo, bufname)
   local self = setmetatable({
     name = name,
     repo = repo,
@@ -72,9 +78,13 @@ function View.new(cls, name, repo)
   vim.bo[buf].bufhidden = "hide"
   vim.bo[buf].swapfile = false
   vim.bo[buf].modifiable = false
-  -- A new view is made only when the one of the repository is gone, so a
-  -- buffer with its name is a leftover.
-  ui.take_name(buf, ("kiln://%s/%s"):format(name, repo.root))
+  if bufname then
+    vim.api.nvim_buf_set_name(buf, bufname)
+  else
+    -- A new view is made only when the one of the repository is gone, so a
+    -- buffer with its name is a leftover.
+    ui.take_name(buf, ("kiln://%s/%s"):format(name, repo.root))
+  end
   require("kiln.repo").mark(buf, repo.root)
   vim.bo[buf].filetype = "kiln" .. name
   require("kiln.mappings").attach(buf, name, function(mode, l1, l2)
@@ -137,13 +147,26 @@ function View:changed()
   end
 end
 
+---The view whose buffer is `buf`, if any.
+---@param buf integer
+---@return kiln.View?
+function View.of_buf(buf)
+  return by_buf[buf]
+end
+
 ---Show the view, reusing a window that already displays it.
 ---@param kind? kiln.Kind
-function View:show(kind)
-  if ui.focus_buf(self.buf) then
+---@param here? boolean show it in the current window even when another one displays it
+function View:show(kind, here)
+  if here then
+    if vim.api.nvim_get_current_buf() == self.buf then
+      return
+    end
+  elseif ui.focus_buf(self.buf) then
     return
   end
-  kind = kind or config.kind_for(self.name)
+  -- The blame view opens beside its file, never through here with no kind.
+  kind = kind or config.kind_for(self.name --[[@as "status"|"log"|"branch"|"diff"]])
   local cur = vim.api.nvim_get_current_win()
   local from = by_buf[vim.api.nvim_win_get_buf(cur)]
   if kind == "replace" and from then

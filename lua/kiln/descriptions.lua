@@ -27,6 +27,7 @@ return {
   log_view = "Open the log view",
   log_view_head = "Open the log view of HEAD",
   log_search = "Search the commit messages of the log",
+  reblame = "Blame the file as it was before the change of the line",
   branch_view = "Open the branch view",
   diff_view = "Open the diff view of the branch or commits",
   diff_view_to_head = "Open the diff view from the commit to HEAD",

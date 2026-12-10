@@ -23,7 +23,7 @@ M.KINDS = { "tab", "split", "vsplit", "replace", "float", "previous" }
 ---@field open_file? { kind?: kiln.Kind }
 ---@field window? { float?: { width?: number, height?: number, border?: string|string[] } }
 ---@field default_mappings? boolean
----@field mappings? table<"common"|"status"|"log"|"branch"|"diff", table<string, kiln.MappingSpec>>
+---@field mappings? table<"common"|"status"|"log"|"branch"|"diff"|"blame", table<string, kiln.MappingSpec>>
 
 -- The kind options that take false for a fallback; the others need a kind.
 local FALLBACK_KINDS = {
@@ -73,12 +73,13 @@ M.defaults = {
   },
   default_mappings = true,
   mappings = {
-    -- Keys of status, log, branch and diff at once; those of a view win.
+    -- Keys of status, log, branch, diff and blame at once; those of a view win.
     common = {},
     status = {},
     log = {},
     branch = {},
     diff = {},
+    blame = {},
   },
 }
 
@@ -239,6 +240,28 @@ M.default_mappings = {
     ["x"] = "discard",
     ["gd"] = false,
     ["gD"] = false,
+  }),
+  -- A line of the blame is a commit line, and the lines of one commit in a
+  -- row are a hunk, which ]c and [c move between. The keys that expand, fold
+  -- or move between files and sections have nothing to act on, and are left
+  -- to Vim. - blames again as in fugitive, where users try it first; k
+  -- moves up instead of the motion it takes.
+  blame = with_common({
+    ["-"] = { "reblame", mode = "n" },
+    [">"] = false,
+    ["<"] = false,
+    ["="] = false,
+    ["]m"] = false,
+    ["[m"] = false,
+    ["]/"] = false,
+    ["[/"] = false,
+    ["]]"] = false,
+    ["[["] = false,
+    ["]["] = false,
+    ["[]"] = false,
+    ["i"] = false,
+    ["*"] = false,
+    ["#"] = false,
   }),
 }
 
@@ -431,7 +454,7 @@ end
 ---the status view, which has the keys common to all views, or nil when none
 ---does.
 ---@param action string
----@param view? "status"|"log"|"branch"|"diff"
+---@param view? "status"|"log"|"branch"|"diff"|"blame"
 ---@return string?
 function M.key_for(action, view)
   local best
