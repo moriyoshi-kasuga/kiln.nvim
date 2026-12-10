@@ -552,6 +552,47 @@ function M.open(repo, target)
   end)
 end
 
+---Open the file of `target` as a view opens a file, at line `lnum`, and its
+---blame beside it.
+---@param repo kiln.Repo
+---@param target kiln.BlameTarget
+---@param lnum? integer|fun(): integer? a function runs inside kiln.async.run
+---@param from_win? integer the window the view opens files from
+---@param kind? kiln.Kind
+function M.open_file(repo, target, lnum, from_win, kind)
+  async.run(function()
+    local buf ---@type integer?
+    if target.rev then
+      local res = repo:git(
+        { "rev-parse", "--verify", "-q", target.rev .. "^{commit}" },
+        { read = true }
+      )
+      if res.code ~= 0 then
+        ui.notify("unknown revision " .. target.rev, vim.log.levels.ERROR)
+        return
+      end
+      local rev = vim.trim(res.stdout)
+      local short = vim.trim(repo:git({ "rev-parse", "--short", rev }, { read = true }).stdout)
+      local err
+      buf, err = show_buffer(repo, rev, short, target.path)
+      if not buf then
+        ui.notify(err or ("%s has no %s"):format(short, target.path), vim.log.levels.ERROR)
+        return
+      end
+      target = vim.tbl_extend("force", target, { rev = rev })
+    end
+    if type(lnum) == "function" then
+      lnum = lnum()
+    end
+    ui.open_target({
+      buf = buf,
+      path = not buf and vim.fs.joinpath(repo.root, target.path) or nil,
+      lnum = lnum --[[@as integer?]],
+    }, from_win, kind)
+    open(repo, target)
+  end)
+end
+
 ---Blame the file again, unless it is blamed at a commit and already was:
 ---that blame never changes.
 function Blame:refresh()
@@ -764,6 +805,7 @@ local function before_change(repo, args, lnum)
   end, file.hunks)
   return parse.map_lnum(back, lnum)
 end
+M.before_change = before_change
 
 ---Blame the file again as it was before the change of the line under the
 ---cursor, in a buffer of its own in the same window, with that file on the

@@ -248,6 +248,15 @@ The bracket keys below take a count, as the motions of Vim do, and all but
 		of Unpushed, it shows what a push would send.
 `go`		Open |:Kiln-output|, the record of the git commands kiln
 		ran. It is a buffer of its own, not a view.
+`ga`		Open the file under the cursor as `<CR>` does, with its
+		blame beside it (|kiln-blame|): the file of a commit at
+		that commit, the file of the diff view on its right
+		side, the file of the status in the worktree. On a
+		removed line, the file is blamed on the side the line
+		was removed from: the parent of the commit, the left
+		side of the range, or HEAD. Named after `git annotate`,
+		since `gb` opens the branch view; the |ga| of Vim is
+		taken. The blame view leaves `ga` to Vim.
 `.`		Start `:Kiln git` on the command line with the files
 		under the cursor or selected, else the commits (a stash
 		entry as `stash@{n}`), else the branches. The cursor
@@ -400,7 +409,8 @@ with how many lines each adds and removes.
 ==============================================================================
 8. BLAME VIEW                                                     *kiln-blame*
 
-|:Kiln-blame| opens the blame of a file in a window to the left of the file.
+|:Kiln-blame| opens the blame of a file in a window to the left of the file,
+and `ga` in the other views that of the file under the cursor.
 Each line of the blame stands beside the line of the file it blames, and the
 two windows scroll and move the cursor together. Every line shows the
 commit, the date of its author and its author, also when the line above
@@ -1193,7 +1203,7 @@ of commits, and `cherry_pick` and `revert` also apply files, hunks and lines.
 	`open`  `open_replace`  `open_split`  `open_vsplit`  `open_tab`
 	`open_float`  `open_previous`
 	`status_view`  `log_view`  `log_view_head`  `branch_view`  `diff_view`
-	`diff_view_to_head`  `output`  `log_search`  `reblame`
+	`diff_view_to_head`  `output`  `log_search`  `blame`  `reblame`
 	`refresh`  `close`  `help`
 	`yank_rev`  `yank_rev_head`  `yank_path`  `diff_split`  `git_cmdline`
 	`commit`  `commit_verbose`  `amend`  `amend_no_edit`  `reword_head`

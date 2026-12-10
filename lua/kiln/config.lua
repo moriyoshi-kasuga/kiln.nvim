@@ -124,6 +124,9 @@ local common = {
   ["gd"] = "diff_view",
   ["gD"] = "diff_view_to_head",
   ["go"] = { "output", mode = "n" },
+  -- ga as git annotate: gb is the branch view. The ga of Vim, which shows
+  -- the code of a character, has little use in a view.
+  ["ga"] = { "blame", mode = "n" },
   -- Normal mode only, so that y in visual mode does not wait for a second key.
   ["yc"] = { "yank_rev", mode = "n" },
   ["yC"] = { "yank_rev_head", mode = "n" },
@@ -244,10 +247,12 @@ M.default_mappings = {
   -- A line of the blame is a commit line, and the lines of one commit in a
   -- row are a hunk, which ]c and [c move between. The keys that expand, fold
   -- or move between files and sections have nothing to act on, and are left
-  -- to Vim. - blames again as in fugitive, where users try it first; k
-  -- moves up instead of the motion it takes.
+  -- to Vim, as ga is, the file being blamed already. - blames again as in
+  -- fugitive, where users try it first; k moves up instead of the motion it
+  -- takes.
   blame = with_common({
     ["-"] = { "reblame", mode = "n" },
+    ["ga"] = false,
     [">"] = false,
     ["<"] = false,
     ["="] = false,

@@ -1399,6 +1399,101 @@ function M.diff_split(ctx)
   require("kiln.diffsplit").open(view.repo, left, right, lnum)
 end
 
+---Where line `lnum` of a file is after the change `git diff -U0 {args}`
+---shows. Inside kiln.async.run.
+---@param repo kiln.Repo
+---@param args string[]
+---@param lnum integer
+---@return integer
+local function after_change(repo, args, lnum)
+  local git = require("kiln.git")
+  local diff = vim.list_extend({ "diff" }, git.DIFF_FLAGS)
+  vim.list_extend(diff, { "-U0" })
+  vim.list_extend(diff, args)
+  local res = repo:git(diff, { read = true, diff = true })
+  local file = res.code == 0 and parse.diff(res.stdout)[1]
+  return file and parse.map_lnum(file.hunks, lnum) or lnum
+end
+
+---Open the file under the cursor as <CR> opens it, with its blame beside it:
+---the file of a commit at that commit, the file of the diff view on its
+---right side, the file of the status in the worktree. A removed line is
+---blamed on the side it was removed from: the parent of the commit, the left
+---side of the range, or HEAD.
+---@param ctx kiln.Ctx
+function M.blame(ctx)
+  local view = ctx._view
+  local repo = view.repo
+  local blame = require("kiln.views.blame")
+  local n = view.nodes[ctx.range[1]]
+  local hunk = n and n.hunk
+  local removed = hunk and n.index and hunk.lines[n.index]:sub(1, 1) == "-"
+  local old_lnum = hunk and parse.old_side_lnum(hunk, n.index)
+  local new_lnum = hunk and parse.new_side_lnum(hunk, n.index)
+  local c = n and n.commit
+  local file = n and n.file
+  local target ---@type kiln.BlameTarget?
+  local lnum ---@type integer|fun(): integer?|nil
+  if c and file then
+    if removed or file.status == "D" then
+      target = { rev = c.hash .. "^", path = file.old_path or file.path }
+      lnum = old_lnum
+    else
+      target = { rev = c.hash, path = file.path }
+      lnum = new_lnum
+    end
+  elseif n and n.diff and view.name == "diff" then
+    local dv = view --[[@as kiln.DiffView]]
+    local r = assert(dv.range)
+    local d = n.diff --[[@as kiln.FileDiff]]
+    if removed or d.deleted then
+      local from = r.merge_base and dv.base and dv.base.hash or dv.left or r.left
+      target = { rev = from, path = d.old_path or d.path }
+      lnum = old_lnum
+    elseif r.right == "HEAD" then
+      -- As <CR> opens it: the file in the worktree, at where the line is now.
+      target = { path = d.path }
+      lnum = new_lnum and function()
+        return dv:worktree_lnum(d.path, new_lnum)
+      end
+    else
+      target = { rev = r.right, path = d.path }
+      lnum = new_lnum
+    end
+  elseif file and n.section and file.section and not file.children then
+    local f = file --[[@as kiln.StatusFile]]
+    local head_path = f.entry and f.entry.orig_path or f.path
+    if n.kind == "conflict" then
+      target, lnum = { path = f.path }, n.lnum
+    elseif f.letter == "D" or (f.diff and f.diff.deleted) then
+      target, lnum = { rev = "HEAD", path = head_path }, removed and old_lnum or nil
+    elseif removed and f.section == "staged" then
+      target, lnum = { rev = "HEAD", path = head_path }, old_lnum
+    elseif removed then
+      -- The line was removed from the index, where staged changes may have
+      -- moved it from where it is in HEAD.
+      target = { rev = "HEAD", path = f.path }
+      lnum = function()
+        return blame.before_change(repo, { "--cached", "--", f.path }, old_lnum --[[@as integer]])
+      end
+    elseif new_lnum and f.section == "staged" then
+      -- A line of the index; unstaged changes may have moved it in the
+      -- worktree.
+      target = { path = f.path }
+      lnum = function()
+        return after_change(repo, { "--", f.path }, new_lnum)
+      end
+    else
+      target, lnum = { path = f.path }, new_lnum
+    end
+  end
+  if not target then
+    ui.notify("no file under the cursor")
+    return
+  end
+  blame.open_file(repo, target, lnum, view.origin_win, ctx._kind)
+end
+
 ---Stop the git commands kiln runs in the repository of the view.
 ---@param ctx kiln.Ctx
 function M.stop(ctx)

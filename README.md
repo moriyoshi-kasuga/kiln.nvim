@@ -13,7 +13,8 @@ configured from a single Lua table.
   lists the keys of a view.
 - **Blame that goes back.** `:Kiln blame` shows the commit of each line
   beside the file, `-` blames the file as it was before the change of a
-  line, and `<CR>` opens the diff of its commit.
+  line, and `<CR>` opens the diff of its commit. `ga` blames the file under
+  the cursor in any view, at the commit it is shown at.
 - **Fine-grained.** Stage, unstage and discard files, hunks or the lines of a
   visual selection.
 - **History from the views.** Take files, hunks or lines out of an old commit,
@@ -126,6 +127,7 @@ The main keys:
 | `Zz` `Za` `Zp` | Stash, apply, pop |
 | `gs` `gl` `gb` `gd` | Status, log, branch and diff views |
 | `gL` | Log of HEAD, whatever is under the cursor |
+| `ga` | Open the file under the cursor with its blame beside it |
 | `R` | Refresh the view, for changes it did not see |
 | `.` | Start `:Kiln git` with the files or commits under the cursor |
 | `g?` | Every key of the view |

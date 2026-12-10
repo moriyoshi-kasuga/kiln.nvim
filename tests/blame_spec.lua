@@ -479,4 +479,154 @@ return {
       h.eq(6, #h.lines(buf_of(blame_win)))
     end,
   },
+  {
+    "ga in the diff view blames the file on the side of the line under the cursor",
+    function()
+      local dir = h.repo(HISTORY)
+      fresh(dir)
+      vim.cmd("Kiln diff HEAD~2..HEAD~ kind=replace")
+      local view_win = vim.api.nvim_get_current_win()
+      local function ga(text)
+        vim.api.nvim_set_current_win(view_win)
+        h.wait(function()
+          return vim.tbl_contains(h.lines(), text)
+        end, text)
+        vim.fn.search("^\\V" .. text .. "\\$")
+        vim.cmd("normal ga")
+        h.wait(function()
+          return vim.bo.filetype == "kilnblame" and h.lines()[1]:find("^%x+ ") ~= nil
+        end, "the blame")
+        h.settle()
+        local blame_win = vim.api.nvim_get_current_win()
+        local file_win = vim.fn.win_getid(vim.fn.winnr("l"))
+        return blame_win, file_win
+      end
+      h.wait(function()
+        return vim.fn.search("^M f", "n") > 0
+      end, "the diff view")
+      vim.fn.search("^M f")
+      vim.cmd("normal >")
+      -- An added line: the right side, at that line.
+      local blame_win, file_win = ga("  +three")
+      h.eq(
+        require("kiln.ui").show_name(dir, short(dir, "HEAD~"), "f"),
+        vim.api.nvim_buf_get_name(buf_of(file_win))
+      )
+      h.eq(3, vim.api.nvim_win_get_cursor(file_win)[1])
+      h.eq(3, vim.api.nvim_win_get_cursor(blame_win)[1])
+      assert(h.lines()[3]:find("^" .. short(dir, "HEAD~") .. " "), h.lines()[3])
+      vim.cmd("normal gq")
+      vim.api.nvim_win_close(file_win, true)
+      -- A removed line: the left side, where the line was.
+      blame_win, file_win = ga("  -3")
+      h.eq(
+        require("kiln.ui").show_name(dir, short(dir, "HEAD~2"), "f"),
+        vim.api.nvim_buf_get_name(buf_of(file_win))
+      )
+      h.eq(3, vim.api.nvim_win_get_cursor(file_win)[1])
+      h.eq("3", vim.api.nvim_buf_get_lines(buf_of(file_win), 2, 3, false)[1])
+      for _, l in ipairs(h.lines()) do
+        assert(l:find("^" .. short(dir, "HEAD~2") .. " "), l)
+      end
+    end,
+  },
+  {
+    "ga on a file of a commit blames it at the commit, and a removed line at its parent",
+    function()
+      local dir = h.repo(HISTORY)
+      fresh(dir)
+      require("kiln").open({ view = "log", kind = "replace" })
+      local view_win = vim.api.nvim_get_current_win()
+      h.wait(function()
+        return vim.fn.search("Spell out three", "n") > 0
+      end, "the log")
+      vim.fn.search("Spell out three")
+      vim.cmd("normal >")
+      h.wait(function()
+        return vim.fn.search("^  M f$", "n") > 0
+      end, "the files of the commit")
+      vim.fn.search("^  M f$")
+      vim.cmd("normal >")
+      h.wait(function()
+        return vim.fn.search("^    -3$", "n") > 0
+      end, "the diff of the file")
+      vim.fn.search("^    -3$")
+      vim.cmd("normal ga")
+      h.wait(function()
+        return vim.bo.filetype == "kilnblame" and h.lines()[1]:find("^%x+ ") ~= nil
+      end, "the blame")
+      h.settle()
+      local file_win = vim.fn.win_getid(vim.fn.winnr("l"))
+      h.eq(
+        require("kiln.ui").show_name(dir, short(dir, "HEAD~2"), "f"),
+        vim.api.nvim_buf_get_name(buf_of(file_win))
+      )
+      h.eq(3, vim.api.nvim_win_get_cursor(file_win)[1])
+      vim.cmd("normal gq")
+      vim.api.nvim_win_close(file_win, true)
+      vim.api.nvim_set_current_win(view_win)
+      vim.fn.search("^  M f$", "b")
+      vim.cmd("normal ga")
+      h.wait(function()
+        return vim.bo.filetype == "kilnblame" and h.lines()[1]:find("^%x+ ") ~= nil
+      end, "the blame")
+      h.settle()
+      file_win = vim.fn.win_getid(vim.fn.winnr("l"))
+      h.eq(
+        require("kiln.ui").show_name(dir, short(dir, "HEAD~"), "f"),
+        vim.api.nvim_buf_get_name(buf_of(file_win))
+      )
+      -- A line without a file says so.
+      vim.cmd("normal gq")
+      vim.api.nvim_set_current_win(view_win)
+      vim.fn.search("Spell out three", "b")
+      local msgs, restore = h.capture_notify()
+      vim.cmd("normal ga")
+      restore()
+      h.eq({ "kiln: no file under the cursor" }, msgs)
+    end,
+  },
+  {
+    "ga in the status view blames the file in the worktree, at the line",
+    function()
+      local dir = h.repo(HISTORY .. "printf '1\\n2\\nthree\\n4\\n5\\n' > g\n")
+      fresh(dir)
+      require("kiln").open({ view = "status", kind = "replace" })
+      h.wait(function()
+        return vim.fn.search("^M g$", "n") > 0
+      end, "the status")
+      vim.fn.search("^M g$")
+      vim.cmd("normal >")
+      h.wait(function()
+        return vim.fn.search("^  +5$", "n") > 0
+      end, "the diff of the file")
+      local view_win = vim.api.nvim_get_current_win()
+      vim.fn.search("^  +5$")
+      vim.cmd("normal ga")
+      h.wait(function()
+        return vim.bo.filetype == "kilnblame" and h.lines()[1]:find("^%x+ ") ~= nil
+      end, "the blame")
+      h.settle()
+      local file_win = vim.fn.win_getid(vim.fn.winnr("l"))
+      h.eq(vim.fs.joinpath(dir, "g"), vim.api.nvim_buf_get_name(buf_of(file_win)))
+      h.eq(5, vim.api.nvim_win_get_cursor(file_win)[1])
+      h.eq("Not committed yet", h.lines()[5])
+      -- A removed line: HEAD, where the line was.
+      vim.cmd("normal gq")
+      vim.api.nvim_set_current_win(view_win)
+      vim.fn.search("^  -five$")
+      vim.cmd("normal ga")
+      h.wait(function()
+        return vim.bo.filetype == "kilnblame" and h.lines()[1]:find("^%x+ ") ~= nil
+      end, "the blame of HEAD")
+      h.settle()
+      file_win = vim.fn.win_getid(vim.fn.winnr("l"))
+      h.eq(
+        require("kiln.ui").show_name(dir, short(dir, "HEAD"), "g"),
+        vim.api.nvim_buf_get_name(buf_of(file_win))
+      )
+      h.eq(5, vim.api.nvim_win_get_cursor(file_win)[1])
+      h.eq("five", vim.api.nvim_buf_get_lines(buf_of(file_win), 4, 5, false)[1])
+    end,
+  },
 }

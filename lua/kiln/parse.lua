@@ -358,6 +358,22 @@ function M.new_side_lnum(hunk, index)
   return math.max(lnum, 1)
 end
 
+---Line number on the old side (HEAD for staged, the index for unstaged, the
+---parent for a commit) for a hunk line.
+---@param hunk kiln.Hunk
+---@param index? integer
+---@return integer
+function M.old_side_lnum(hunk, index)
+  local lnum = hunk.old_start
+  for i = 1, (index or 1) - 1 do
+    local c = hunk.lines[i]:sub(1, 1)
+    if c == " " or c == "-" then
+      lnum = lnum + 1
+    end
+  end
+  return math.max(lnum, 1)
+end
+
 ---Where line `lnum` of the old side of `hunks` (a diff of one file, oldest
 ---hunk first) is on the new side. A changed line goes to the start of what
 ---replaced it.
