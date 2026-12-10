@@ -433,7 +433,9 @@ together.
 		the blame before, and its file comes back with it. On a
 		line not committed yet, it blames HEAD. The motion |-|
 		of Vim is taken, as in fugitive; `k` moves up instead.
-		fugitive blames at the commit of the line itself.
+		fugitive blames at the commit of the line itself, where
+		the line shows the same commit again and takes a second
+		step to go past it.
 `<CR>`		Open the diff view of the commit of the line, with the
 		file expanded and the cursor on the line.
 `gq`		Close the blame. When the right shows a file the blame
