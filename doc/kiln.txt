@@ -749,9 +749,8 @@ they take the whole conflict, which 'diffopt' "linematch" would split into
 pieces; outside, they are |:diffget| from that side. `]x` and `[x` move to the
 next and previous conflict, as in git-conflict.nvim, and take a count; |]c|
 and |[c| still move between the changes of the diff. The keys are mapped in
-the file only while the sides are shown (|kiln-config-conflict|). Writing the
-file once no conflict is left in it says so. Nothing is staged when the tab
-page closes: `s` marks the file resolved, as above.
+the file only while the sides are shown (|kiln-config-conflict|). Nothing is
+staged when the tab page closes: `s` marks the file resolved, as above.
 
 kiln has no key to take one side for a whole file, as fugitive's `2X` and
 `3X` do; run git from the file, then press `s` on it: >vim

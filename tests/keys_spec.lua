@@ -515,7 +515,7 @@ return {
     end,
   },
   {
-    "]x and [x move between the conflicts, and writing the last one away says what next",
+    "]x and [x move between the conflicts",
     function()
       local dir = h.repo(
         "seq 12 > f && git add f && git commit -qm base"
@@ -546,19 +546,9 @@ return {
       h.eq(starts[1], vim.fn.line("."))
       vim.cmd("normal gg5]x")
       h.eq(starts[2], vim.fn.line("."))
-      local msgs, restore = h.capture_notify()
-      local ok, err = pcall(function()
-        vim.cmd("normal d3o")
-        vim.cmd("silent write")
-        h.eq({}, msgs, "a conflict is left")
-        vim.cmd("normal gg]xd2o")
-        vim.cmd("silent write")
-        h.eq({ "kiln: no conflicts left in f; s in the status view marks it resolved" }, msgs)
-        vim.cmd("silent write")
-        h.eq(1, #msgs, "said once")
-      end)
-      restore()
-      assert(ok, err)
+      vim.cmd("normal d3o")
+      vim.cmd("normal gg]xd2o")
+      vim.cmd("silent write")
       h.eq("1\nB\n3\n4\n5\n6\n7\n8\n9\n10\nk\n12\n", h.sh(dir, "cat f"))
       close_tab()
     end,

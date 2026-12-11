@@ -377,37 +377,15 @@ end
 
 ---Map the keys of the conflict in the buffer of the worktree, and remove them
 ---and the winbars once one of `wins` no longer shows its buffer of `bufs`: it
----is closed, with its tab page or alone, or shows another buffer. Meanwhile,
----writing the file once its last conflict is resolved says how to mark it
----resolved.
+---is closed, with its tab page or alone, or shows another buffer.
 ---@param wins integer[]
 ---@param bufs integer[] ours, the worktree and theirs
----@param path string
-local function watch_conflict(wins, bufs, path)
+local function watch_conflict(wins, bufs)
   local worktree = bufs[2]
   shown[worktree] = (shown[worktree] or 0) + 1
   map_keys(worktree, bufs[1], bufs[3])
   conflicts = conflicts + 1
   local group = vim.api.nvim_create_augroup("kiln.conflict." .. conflicts, { clear = true })
-  -- Said once each time the conflicts go, not on every write after.
-  local marked = #conflicts_in(worktree) > 0
-  vim.api.nvim_create_autocmd("BufWritePost", {
-    group = group,
-    buffer = worktree,
-    callback = function()
-      local now = #conflicts_in(worktree) > 0
-      if marked and not now then
-        local key = require("kiln.config").key_for("stage", "status")
-        ui.notify(
-          ("no conflicts left in %s; %s marks it resolved"):format(
-            path,
-            key and key .. " in the status view" or ":Kiln git add %"
-          )
-        )
-      end
-      marked = now
-    end,
-  })
   local done = false
   local function check()
     if done then
@@ -524,7 +502,7 @@ local function show_conflict(repo, path, lnum)
       end)
     end
   end
-  watch_conflict(wins, bufs, path)
+  watch_conflict(wins, bufs)
 end
 
 ---Open the three sides of the conflicted file `path`, as `show_conflict`.
