@@ -273,6 +273,65 @@ local conflicts = 0
 -- until the last of them ends.
 local shown = {} ---@type table<integer, integer>
 
+---The conflicts marked in the lines of `buf`.
+---@param buf integer
+---@return kiln.Conflict[]
+local function conflicts_in(buf)
+  return require("kiln.parse").conflicts(vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+end
+
+---Move the cursor to the start of the `count`th conflict after the cursor
+---line (`dir` 1) or before it (-1), or as far as there are conflicts.
+---@param dir 1|-1
+---@param count integer
+local function jump_conflict(dir, count)
+  local lnum = vim.fn.line(".")
+  local starts = vim.tbl_map(function(c)
+    return c.lnum
+  end, conflicts_in(0))
+  if dir < 0 then
+    starts = vim.fn.reverse(starts)
+  end
+  local found ---@type integer?
+  for _, l in ipairs(starts) do
+    if count > 0 and (l - lnum) * dir > 0 then
+      found, count = l, count - 1
+    end
+  end
+  if found then
+    vim.api.nvim_win_set_cursor(0, { found, 0 })
+  end
+end
+
+---Take the hunk under the cursor from the buffer `side`, or within the lines
+---`range` (":diffget" range syntax) when given.
+---@param side integer
+---@param range? string
+local function get(side, range)
+  if not range then
+    -- linematch in 'diffopt', a default of Neovim, splits a conflict into
+    -- pieces line by line, and :diffget would take one: inside the
+    -- markers, it takes the conflict whole.
+    local lnum = vim.fn.line(".")
+    for _, c in ipairs(conflicts_in(0)) do
+      local last = c.lnum + #c.lines - 1
+      if lnum >= c.lnum and lnum <= last then
+        range = ("%d,%d"):format(c.lnum, last)
+        break
+      end
+    end
+  end
+  vim.cmd(("%sdiffget %d"):format(range or "", side))
+  vim.cmd("diffupdate")
+end
+
+local DESCS = {
+  ours = "take the hunk from ours",
+  theirs = "take the hunk from theirs",
+  next_conflict = "next conflict",
+  prev_conflict = "previous conflict",
+}
+
 ---Map the keys of `conflict.mappings` in `worktree`, the file between the
 ---sides `ours` and `theirs`.
 ---@param worktree integer
@@ -280,38 +339,22 @@ local shown = {} ---@type table<integer, integer>
 ---@param theirs integer
 local function map_keys(worktree, ours, theirs)
   local sides = { ours = ours, theirs = theirs }
-  local descs = { ours = "take the hunk from ours", theirs = "take the hunk from theirs" }
   for _, m in pairs(require("kiln.config").options.conflict.mappings) do
     local side = sides[m.action]
-    local function get(range)
-      vim.cmd(("%sdiffget %d"):format(range, side))
-      vim.cmd("diffupdate")
-    end
-    local function get_conflict()
-      -- linematch in 'diffopt', a default of Neovim, splits a conflict into
-      -- pieces line by line, and :diffget would take one: inside the
-      -- markers, it takes the conflict whole.
-      local lnum = vim.fn.line(".")
-      for _, c in
-        ipairs(require("kiln.parse").conflicts(vim.api.nvim_buf_get_lines(0, 0, -1, false)))
-      do
-        local last = c.lnum + #c.lines - 1
-        if lnum >= c.lnum and lnum <= last then
-          get(("%d,%d"):format(c.lnum, last))
-          return
+    local opts = { buffer = worktree, desc = "kiln: " .. (m.desc or DESCS[m.action]) }
+    for _, mode in ipairs(m.modes) do
+      vim.keymap.set(mode, m.lhs, function()
+        local range ---@type string?
+        if mode == "x" then
+          local a, b = vim.fn.line("v"), vim.fn.line(".")
+          vim.api.nvim_feedkeys(vim.keycode("<Esc>"), "nx", false)
+          range = ("%d,%d"):format(math.min(a, b), math.max(a, b))
         end
-      end
-      get("")
-    end
-    local opts = { buffer = worktree, desc = "kiln: " .. (m.desc or descs[m.action]) }
-    if vim.list_contains(m.modes, "n") then
-      vim.keymap.set("n", m.lhs, get_conflict, opts)
-    end
-    if vim.list_contains(m.modes, "x") then
-      vim.keymap.set("x", m.lhs, function()
-        local a, b = vim.fn.line("v"), vim.fn.line(".")
-        vim.api.nvim_feedkeys(vim.keycode("<Esc>"), "nx", false)
-        get(("%d,%d"):format(math.min(a, b), math.max(a, b)))
+        if side then
+          get(side, range)
+        else
+          jump_conflict(m.action == "next_conflict" and 1 or -1, vim.v.count1)
+        end
       end, opts)
     end
   end
@@ -332,15 +375,36 @@ end
 
 ---Map the keys of the conflict in the buffer of the worktree, and remove them
 ---once one of `wins` no longer shows its buffer of `bufs`: it is closed, with
----its tab page or alone, or shows another buffer.
+---its tab page or alone, or shows another buffer. Meanwhile, writing the file
+---once its last conflict is resolved says how to mark it resolved.
 ---@param wins integer[]
 ---@param bufs integer[] ours, the worktree and theirs
-local function watch_conflict(wins, bufs)
+---@param path string
+local function watch_conflict(wins, bufs, path)
   local worktree = bufs[2]
   shown[worktree] = (shown[worktree] or 0) + 1
   map_keys(worktree, bufs[1], bufs[3])
   conflicts = conflicts + 1
   local group = vim.api.nvim_create_augroup("kiln.conflict." .. conflicts, { clear = true })
+  -- Said once each time the conflicts go, not on every write after.
+  local marked = #conflicts_in(worktree) > 0
+  vim.api.nvim_create_autocmd("BufWritePost", {
+    group = group,
+    buffer = worktree,
+    callback = function()
+      local now = #conflicts_in(worktree) > 0
+      if marked and not now then
+        local key = require("kiln.config").key_for("stage", "status")
+        ui.notify(
+          ("no conflicts left in %s; %s marks it resolved"):format(
+            path,
+            key and key .. " in the status view" or ":Kiln git add %"
+          )
+        )
+      end
+      marked = now
+    end,
+  })
   local done = false
   local function check()
     if done then
@@ -370,7 +434,7 @@ end
 
 ---Open the three sides of the conflicted file `path` in a new tab: ours, the
 ---file in the worktree, and theirs, the cursor in the worktree at line
----`lnum` when given. A side the conflict lacks, such as that of a side that
+---`lnum` when given, else at the first conflict. A side the conflict lacks, such as that of a side that
 ---deleted the file, is empty. Inside kiln.async.run.
 ---@param repo kiln.Repo
 ---@param path string
@@ -381,9 +445,16 @@ local function show_conflict(repo, path, lnum)
     { worktree = true, path = path },
     { stage = 3, label = "theirs", path = path },
   }, 2, lnum)
-  if bufs and wins then
-    watch_conflict(wins, bufs)
+  if not bufs or not wins then
+    return
   end
+  if not lnum then
+    local first = conflicts_in(bufs[2])[1]
+    if first then
+      vim.api.nvim_win_set_cursor(wins[2], { first.lnum, 0 })
+    end
+  end
+  watch_conflict(wins, bufs, path)
 end
 
 ---Open the three sides of the conflicted file `path`, as `show_conflict`.

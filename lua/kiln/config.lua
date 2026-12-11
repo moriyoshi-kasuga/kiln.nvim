@@ -3,7 +3,8 @@ local M = {}
 ---@alias kiln.Kind "tab"|"split"|"vsplit"|"replace"|"float"|"previous"
 ---@alias kiln.Action string|fun(ctx: kiln.Ctx)
 ---@alias kiln.MappingSpec kiln.Action|false|{ [1]: kiln.Action, mode?: string|string[], desc?: string }
----@alias kiln.ConflictMappingSpec "ours"|"theirs"|false|{ [1]: "ours"|"theirs", mode?: string|string[], desc?: string }
+---@alias kiln.ConflictAction "ours"|"theirs"|"next_conflict"|"prev_conflict"
+---@alias kiln.ConflictMappingSpec kiln.ConflictAction|false|{ [1]: kiln.ConflictAction, mode?: string|string[], desc?: string }
 
 M.KINDS = { "tab", "split", "vsplit", "replace", "float", "previous" }
 
@@ -70,13 +71,17 @@ M.defaults = {
   },
   open_file = { kind = "previous" },
   conflict = {
-    -- Keys in the file between the sides of a conflict, which take the hunk
-    -- under the cursor from ours or theirs, as in fugitive: the number is the
-    -- stage of the side. Normal mode only, so that d in visual mode does not
-    -- wait for a second key.
+    -- Keys in the file between the sides of a conflict. d2o and d3o take the
+    -- hunk under the cursor from ours or theirs, as in fugitive: the number
+    -- is the stage of the side. ]x and [x move between the conflicts, as in
+    -- git-conflict.nvim, with a key of each hand: ]c and [c move between the
+    -- changes of the diff, and ]d and [d between diagnostics. Normal mode
+    -- only, so that d in visual mode does not wait for a second key.
     mappings = {
       ["d2o"] = { "ours", mode = "n" },
       ["d3o"] = { "theirs", mode = "n" },
+      ["]x"] = { "next_conflict", mode = "n" },
+      ["[x"] = { "prev_conflict", mode = "n" },
     },
   },
   window = {
@@ -353,12 +358,12 @@ local function check_spec(spec, names)
   end
   if names then
     if not vim.list_contains(names, action) then
-      return ("expected %s or false, got %s"):format(
+      return ("expected one of %s, or false, got %s"):format(
         table.concat(
           vim.tbl_map(function(n)
             return ("%q"):format(n)
           end, names),
-          " or "
+          ", "
         ),
         vim.inspect(spec)
       )
@@ -400,7 +405,7 @@ local function check_mappings(mappings, warnings)
 end
 
 -- The actions of the keys in the file between the sides of a conflict.
-M.CONFLICT_ACTIONS = { "ours", "theirs" }
+M.CONFLICT_ACTIONS = { "ours", "theirs", "next_conflict", "prev_conflict" }
 
 ---Take the mappings of the conflict out of `opts`, keeping those that are
 ---valid, and say what is not in `warnings`.

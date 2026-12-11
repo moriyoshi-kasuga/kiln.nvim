@@ -444,7 +444,8 @@ return {
       h.eq(false, vim.bo[bufs[1]].modifiable)
       h.eq(false, vim.bo[bufs[3]].modifiable)
       h.eq(bufs[2], vim.api.nvim_get_current_buf())
-      h.eq(1, vim.fn.line("."))
+      -- On the line of the file, at its first conflict.
+      h.eq(2, vim.fn.line("."))
       close_tab()
       h.eq("UU f\n", h.sh(dir, "git status --porcelain -- f"), "nothing is staged")
       -- On a line of a conflict, the worktree opens at that line.
@@ -482,7 +483,7 @@ return {
         table.sort(out)
         return out
       end
-      h.eq({ "d2o", "d3o" }, keys())
+      h.eq({ "[x", "]x", "d2o", "d3o" }, keys())
       -- Anywhere inside the markers, the conflict is taken whole, though
       -- linematch splits it into pieces line by line.
       h.eq(true, vim.o.diffopt:find("linematch") ~= nil)
@@ -506,10 +507,59 @@ return {
       -- Another buffer in one of the windows ends them too.
       vim.cmd("normal dv")
       wait_conflict_tab()
-      h.eq({ "d2o", "d3o" }, keys())
+      h.eq({ "[x", "]x", "d2o", "d3o" }, keys())
       vim.cmd("enew")
       h.settle()
       h.eq({}, keys())
+      close_tab()
+    end,
+  },
+  {
+    "]x and [x move between the conflicts, and writing the last one away says what next",
+    function()
+      local dir = h.repo(
+        "seq 12 > f && git add f && git commit -qm base"
+          .. " && git switch -qc other && sed -i 's/^2$/b/; s/^11$/k/' f && git commit -qam other"
+          .. " && git switch -q main && sed -i 's/^2$/B/; s/^11$/K/' f && git commit -qam ours"
+          .. " && (git merge -q other >/dev/null 2>&1 || true)"
+      )
+      open(dir, { view = "status" })
+      at("^U f$")
+      vim.cmd("normal dv")
+      local bufs = wait_conflict_tab()
+      local starts = {}
+      for i, l in ipairs(h.lines(bufs[2])) do
+        if l:match("^<<<<<<<") then
+          table.insert(starts, i)
+        end
+      end
+      h.eq(2, #starts)
+      h.eq(starts[1], vim.fn.line("."))
+      vim.cmd("normal ]x")
+      h.eq(starts[2], vim.fn.line("."))
+      -- No conflict below: it stays.
+      vim.cmd("normal ]x")
+      h.eq(starts[2], vim.fn.line("."))
+      vim.cmd("normal [x")
+      h.eq(starts[1], vim.fn.line("."))
+      vim.cmd("normal G2[x")
+      h.eq(starts[1], vim.fn.line("."))
+      vim.cmd("normal gg5]x")
+      h.eq(starts[2], vim.fn.line("."))
+      local msgs, restore = h.capture_notify()
+      local ok, err = pcall(function()
+        vim.cmd("normal d3o")
+        vim.cmd("silent write")
+        h.eq({}, msgs, "a conflict is left")
+        vim.cmd("normal gg]xd2o")
+        vim.cmd("silent write")
+        h.eq({ "kiln: no conflicts left in f; s in the status view marks it resolved" }, msgs)
+        vim.cmd("silent write")
+        h.eq(1, #msgs, "said once")
+      end)
+      restore()
+      assert(ok, err)
+      h.eq("1\nB\n3\n4\n5\n6\n7\n8\n9\n10\nk\n12\n", h.sh(dir, "cat f"))
       close_tab()
     end,
   },

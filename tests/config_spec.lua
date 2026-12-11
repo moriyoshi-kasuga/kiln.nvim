@@ -193,8 +193,8 @@ return {
       vim.notify = orig
       table.sort(config.warnings)
       h.eq({
-        'conflict.mappings["Y"]: expected "ours" or "theirs" or false, got "stage"',
-        'conflict.mappings["Z"]: expected "ours" or "theirs" or false, got <function 1>',
+        'conflict.mappings["Y"]: expected one of "ours", "theirs", "next_conflict", "prev_conflict", or false, got "stage"',
+        'conflict.mappings["Z"]: expected one of "ours", "theirs", "next_conflict", "prev_conflict", or false, got <function 1>',
       }, config.warnings)
       local m = config.options.conflict.mappings
       local keys = vim.tbl_map(function(k)
@@ -206,6 +206,8 @@ return {
       h.eq({
         { "<leader>co", "ours", { "n", "x" } },
         { "X", "theirs", { "x" } },
+        { "[x", "prev_conflict", { "n" } },
+        { "]x", "next_conflict", { "n" } },
         { "d2o", "ours", { "n" } },
         { "d3o", "theirs", { "n" } },
       }, keys)
