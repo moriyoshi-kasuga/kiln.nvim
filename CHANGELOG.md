@@ -4,6 +4,30 @@ All notable changes to kiln are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-12
+
+### Added
+
+- `:Kiln blame` shows the commit of each line in a window beside the file,
+  as fugitive's `:Git blame` does. The two windows scroll together, and each
+  commit has a color of its own. `-` blames the file as it was before the
+  change of the line under the cursor, `<CR>` opens the diff of its commit,
+  and the keys on commits act on the commit of the line. `kiln.open()`
+  takes `"blame"`, `mappings.blame` sets its keys, and its filetype is
+  `kilnblame`. It refuses the options of `git blame` that change what it
+  prints, such as `-L` or `--reverse`, and a minor version may refuse more
+  of them.
+- `ga` in a view opens the file under the cursor with its blame beside it:
+  the file of a commit at that commit, the file of the diff view on its
+  right side, the file of the status in the worktree. It takes the `ga` of
+  Vim in the views; the blame view leaves it to Vim.
+- `dv` on an unmerged file, which it refused, and `:Kiln diffsplit` in it
+  show the file in the worktree between ours and theirs in a new tab page,
+  as fugitive's `:Gvdiffsplit!` does. Their winbars name the commit of each
+  side. In the file, `d2o` and `d3o` take ours or theirs, the whole conflict inside the
+  markers, and `]x` and `[x` move between the conflicts. The option
+  `conflict.mappings` sets these keys.
+
 ## [0.2.0] - 2026-12-06
 
 ### Added
@@ -46,5 +70,6 @@ All notable changes to kiln are listed here. The format follows
 
 The first release.
 
+[0.3.0]: https://github.com/moriyoshi-kasuga/kiln.nvim/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/moriyoshi-kasuga/kiln.nvim/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/moriyoshi-kasuga/kiln.nvim/releases/tag/v0.1.0
