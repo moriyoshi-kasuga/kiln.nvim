@@ -1,4 +1,5 @@
-# Fold a fixup! commit into its commit and move a commit, from the log view.
+# Show what a commit changed, fold its fixup! commit into it and move a
+# commit, from the log view.
 
 Output .tmp/demo/log.gif
 Source dev/demo-setup.tape
@@ -9,10 +10,22 @@ Show
 
 Sleep 1s
 
-# Fold its fixup! commit into "Limit the output with --top"; the cursor stays
-# on it.
+# What "Limit the output with --top" changed: its files, and the diff of
+# main.lua.
 Type "4j"
 Sleep 800ms
+Type ">"
+Sleep 1.5s
+Type "]m"
+Sleep 800ms
+Type ">"
+Sleep 3s
+Type "5G"
+Sleep 300ms
+Type "<"
+Sleep 1s
+
+# Fold its fixup! commit into it; the cursor stays on it.
 Type "rf"
 Sleep 2.5s
 

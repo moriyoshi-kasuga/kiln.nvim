@@ -20,8 +20,11 @@ Type "s"
 Sleep 1.5s
 
 # Stage the two lines of the last hunk that read Windows line endings, not
-# the debug print.
+# the debug print. zz brings the whole hunk into view, so that the debug
+# print left out of the selection shows.
 Type "]c"
+Sleep 800ms
+Type "zz"
 Sleep 800ms
 Type "4j"
 Sleep 500ms
