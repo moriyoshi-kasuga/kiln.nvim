@@ -5,7 +5,7 @@ A Git UI for Neovim in the spirit of
 buffers where the motions, visual mode and yanking of Vim work, and it is
 configured from a single Lua table.
 
-<img width="1000" height="600" alt="status" src="STATUS_GIF" />
+<img width="1000" height="600" alt="status" src="https://github.com/user-attachments/assets/f261af2c-6d06-4f01-9059-a5a682c2ece7" />
 
 - **Buffers, not menus.** Commands run from keys, most of them grouped by
   area under one prefix, such as `c` for commits and `r` for history. `g?`
@@ -42,28 +42,28 @@ fugitive, and the two can be installed together.
 <details>
 <summary>Edit history from the log: fold a <code>fixup!</code> commit into its commit with <code>rf</code>, and move a commit with <code>rj</code></summary>
 
-<img width="1000" height="600" alt="log" src="LOG_GIF" />
+<img width="1000" height="600" alt="log" src="https://github.com/user-attachments/assets/e6a65e2b-aeef-4760-ab2b-7f1f38c29479" />
 
 </details>
 
 <details>
 <summary>Compare a branch with HEAD with <code>&gt;</code> in the branch view, and review what it added with <code>gd</code>, the way a pull request shows it</summary>
 
-<img width="1000" height="600" alt="branch" src="BRANCH_GIF" />
+<img width="1000" height="600" alt="branch" src="https://github.com/user-attachments/assets/f5a38be9-4275-4db6-9622-b14a54a392c4" />
 
 </details>
 
 <details>
 <summary>Blame a file with <code>:Kiln blame</code>, go back past the change of a line with <code>-</code>, and open the diff of its commit with <code>&lt;CR&gt;</code></summary>
 
-<img width="1000" height="600" alt="blame" src="BLAME_GIF" />
+<img width="1000" height="600" alt="blame" src="https://github.com/user-attachments/assets/583652e0-297f-433a-85f4-56548d289205" />
 
 </details>
 
 <details>
 <summary>Resolve a conflict between ours and theirs with <code>dv</code>, take a side with <code>d2o</code> or <code>d3o</code>, and continue with <code>rr</code></summary>
 
-<img width="1000" height="600" alt="conflict" src="CONFLICT_GIF" />
+<img width="1000" height="600" alt="conflict" src="https://github.com/user-attachments/assets/b99a94a1-1b11-4f0f-bbe6-68034e399ba7" />
 
 </details>
 
