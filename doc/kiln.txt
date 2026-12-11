@@ -428,7 +428,9 @@ The file is blamed again when it is written and when the repository
 changes, not as it is edited: `R` blames the buffer as it is. While the
 windows scroll together, the window of the file has 'scrollbind' set,
 'wrap' and 'foldenable' off and its own 'winbar'; they are set back when
-the blame closes.
+the blame closes. Lines Neovim adds or hides in the window of the file,
+such as diagnostics shown as virtual lines or lines concealed by
+'conceallevel', put the two windows out of line.
 
 A line of the blame is a commit line: the keys on commits act on the commit
 that last changed the line (|kiln-keys|), and `yp` copies the path of the
