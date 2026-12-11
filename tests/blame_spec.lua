@@ -217,6 +217,21 @@ return {
     end,
   },
   {
+    "a buffer is blamed as Vim would write it, in its encoding and with its BOM",
+    function()
+      -- "a" in Shift_JIS, and "a" after a BOM in UTF-8.
+      local dir = h.repo(
+        [[printf '\202\240\n' > sjis && printf '\357\273\277a\n' > bom && git add . && git commit -qm 'Add files']]
+      )
+      for _, case in ipairs({ { "sjis", "++enc=cp932" }, { "bom", "" } }) do
+        fresh(dir)
+        vim.cmd("edit " .. case[2] .. " " .. case[1])
+        local _, blame_win = blame(dir, case[1])
+        h.eq(short(dir, "HEAD"), h.lines(buf_of(blame_win))[1]:match("^%x+"), case[1])
+      end
+    end,
+  },
+  {
     "- blames the file before the change of the line, and CTRL-O goes back",
     function()
       local dir = h.repo(HISTORY)

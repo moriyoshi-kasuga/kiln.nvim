@@ -92,6 +92,14 @@ local function buffer_text(buf)
   if (vim.bo[buf].eol or vim.bo[buf].fixeol) and not (#lines == 1 and lines[1] == "") then
     text = text .. nl
   end
+  if vim.bo[buf].bomb then
+    text = "\u{feff}" .. text
+  end
+  -- Neovim holds the lines as UTF-8, and writes them in 'fileencoding'.
+  local fenc = vim.bo[buf].fileencoding
+  if fenc ~= "" and fenc ~= "utf-8" then
+    text = vim.iconv(text, "utf-8", fenc) or text
+  end
   return text
 end
 
