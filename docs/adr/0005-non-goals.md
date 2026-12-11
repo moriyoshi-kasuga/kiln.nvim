@@ -1,6 +1,6 @@
 # 0005. Non-goals
 
-Status: Accepted
+Status: Superseded by [requirements.md](../requirements.md#scope)
 
 ## Context
 

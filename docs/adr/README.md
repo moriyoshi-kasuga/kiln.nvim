@@ -6,7 +6,9 @@ options there are and which versions are supported are in the help file
 (`doc/kiln.txt`) and change without touching a record.
 
 A decision that changes gets a new record, and the old one changes only its
-status to `Superseded by [NNNN](NNNN-title.md)`.
+status to `Superseded by [NNNN](NNNN-title.md)`. A record whose rule is
+better kept as a list, such as what kiln leaves out, is superseded by the
+document that keeps the list.
 
 | No.  | Decision                                                           |
 |------|--------------------------------------------------------------------|

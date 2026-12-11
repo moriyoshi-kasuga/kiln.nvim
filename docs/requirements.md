@@ -48,6 +48,7 @@ These hold for every feature.
 
 - Views of the status, the log, the branches, the difference between two
   revisions and the blame of a file.
+- The sides of a conflicted file in Vim's diff mode.
 - A record of the git commands kiln ran, with what they printed.
 - Staging, unstaging and discarding files, hunks and lines.
 - Making commits and editing history, down to taking lines out of a commit
@@ -57,12 +58,20 @@ These hold for every feature.
 - Running any git command, with kiln as its editor, and reading what it
   prints in a buffer.
 
-May be added later: the sides of a conflicted file in Vim's diff mode, tags
-in the branch view, and the reflog in the log view.
+May be added later: tags in the branch view, and the reflog in the log
+view.
 
 Left out unless users ask: a section of recent commits in the status view.
 
-Out of scope: see [0005](adr/0005-non-goals.md).
+Out of scope, as other tools serve it well:
+
+- Signs, inline blame and other features that stay in the buffers the user
+  edits, which plugins such as gitsigns.nvim provide. kiln may map keys in
+  such a buffer while a window of kiln shows it.
+- Worktrees and submodules beyond working inside them.
+- Forge features. kiln does not talk to a forge. Creating, reviewing and
+  checking pull requests is left to other tools, such as octo.nvim or a
+  mapping that calls `gh`.
 
 ## Compatibility
 

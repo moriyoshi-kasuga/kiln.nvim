@@ -188,7 +188,7 @@ What kiln is and the rules every change keeps are in
 
 ## Works well with
 
-- What kiln leaves out ([non-goals](docs/adr/0005-non-goals.md)):
+- What kiln leaves out ([scope](docs/requirements.md#scope)):
   - [gitsigns.nvim](https://github.com/lewis6991/gitsigns.nvim): signs, inline blame and hunks in the buffers you edit.
   - [octo.nvim](https://github.com/pwntester/octo.nvim): GitHub issues and pull requests.
 - A richer view of what kiln shows:

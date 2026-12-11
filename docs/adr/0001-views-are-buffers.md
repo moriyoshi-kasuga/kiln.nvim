@@ -33,4 +33,4 @@ every command runs from a key directly. There are no menus.
 - A command with several options becomes several actions, each with its own
   key, or is left to running git through kiln.
 - Features that live in the edited buffer are out of scope
-  ([0005](0005-non-goals.md)).
+  ([requirements.md](../requirements.md#scope)).
