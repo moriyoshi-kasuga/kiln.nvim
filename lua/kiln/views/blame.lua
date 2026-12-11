@@ -858,6 +858,7 @@ function Blame:build_lines()
         path = e.path or self.path,
         orig = e.orig,
         previous = e.previous,
+        boundary = e.boundary,
         run_start = e.hash ~= prev or nil,
       },
     })
@@ -963,16 +964,29 @@ function Blame:reblame(ctx)
     return
   end
   local c = n.commit
-  if c and not n.previous then
-    ui.notify(("%s added %s; there is nothing before it"):format(c.short, n.path))
-    return
-  end
   local offset = ctx.range[1]
     - vim.api.nvim_win_call(blame_win, function()
       return vim.fn.line("w0")
     end)
   local repo = self.repo
   async.run(function()
+    if c and not n.previous then
+      -- git stops at a root commit, but also at the oldest commit of a
+      -- shallow clone or at the limit of --since, which have parents: their
+      -- commit objects still name them.
+      local stopped = n.boundary
+        and repo:git({ "cat-file", "commit", c.hash }, { read = true }).stdout:find("\nparent ")
+      if stopped then
+        ui.notify(
+          ("git blamed no further back than %s, as in a shallow clone or with --since"):format(
+            c.short
+          )
+        )
+      else
+        ui.notify(("%s added %s; there is nothing before it"):format(c.short, n.path))
+      end
+      return
+    end
     local rev, path, lnum
     if c then
       rev, path = n.previous.hash, n.previous.path

@@ -557,6 +557,8 @@ end
 ---@field path string the path of the file in that commit
 ---@field previous? { hash: string, path: string } the parent and the path in it, when the
 ---  file was there before the commit
+---@field boundary? boolean git blamed no further back than the commit: a root commit, the
+---  oldest of a shallow clone, or the limit of an option such as --since
 
 ---Parse `git blame --porcelain`: one entry per line of the file, in order.
 ---git gives the details of a commit, `previous` included, only the first
@@ -565,7 +567,7 @@ end
 ---@return kiln.BlameLine[]
 function M.blame(out)
   local lines = {}
-  local seen = {} ---@type table<string, { path?: string, previous?: { hash: string, path: string } }>
+  local seen = {} ---@type table<string, { path?: string, previous?: { hash: string, path: string }, boundary?: boolean }>
   local cur ---@type { hash: string, orig: integer }?
   for line in vim.gsplit(out, "\n", { plain = true }) do
     if line:sub(1, 1) == "\t" then
@@ -576,13 +578,16 @@ function M.blame(out)
           orig = cur.orig,
           path = info.path,
           previous = info.previous,
+          boundary = info.boundary,
         })
         cur = nil
       end
     elseif cur then
       local info = seen[cur.hash]
       local key, value = line:match("^(%S+) (.*)$")
-      if key == "filename" then
+      if line == "boundary" then
+        info.boundary = true
+      elseif key == "filename" then
         info.path = M.unquote(value)
       elseif key == "previous" then
         local hash, path = value:match("^(%x+) (.*)$")

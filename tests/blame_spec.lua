@@ -77,9 +77,9 @@ return {
         "",
       }, "\n")
       h.eq({
-        { hash = a, orig = 1, path = "old" },
+        { hash = a, orig = 1, path = "old", boundary = true },
         { hash = b, orig = 2, path = "new", previous = { hash = a, path = "s péc" } },
-        { hash = a, orig = 3, path = "old" },
+        { hash = a, orig = 3, path = "old", boundary = true },
         { hash = zero, orig = 4, path = "new", previous = { hash = b, path = "new" } },
       }, require("kiln.parse").blame(out))
     end,
@@ -292,9 +292,34 @@ return {
       vim.api.nvim_win_set_cursor(blame_win, { 1, 0 })
       local msgs, restore = h.capture_notify()
       vim.cmd("normal -")
+      h.settle()
       restore()
       h.eq({ ("kiln: %s added f; there is nothing before it"):format(short(dir, "HEAD~2")) }, msgs)
       h.eq(first, buf_of(blame_win))
+    end,
+  },
+  {
+    "- where git blamed no further back, in a shallow clone or with --since, says so",
+    function()
+      local dir = h.repo(HISTORY)
+      local clone = vim.fs.normalize(vim.fn.tempname())
+      h.sh(dir, ("git clone -q --depth 1 file://%s %s"):format(dir, clone))
+      for _, case in ipairs({ { clone, nil }, { dir, "--since=2024-01-03T00:00:00Z" } }) do
+        local _, blame_win = blame(case[1], "g", case[2])
+        local first = buf_of(blame_win)
+        vim.api.nvim_win_set_cursor(blame_win, { 1, 0 })
+        local hash = h.lines(first)[1]:match("^%x+")
+        local msgs, restore = h.capture_notify()
+        vim.cmd("normal -")
+        h.settle()
+        restore()
+        h.eq({
+          ("kiln: git blamed no further back than %s, as in a shallow clone or with --since"):format(
+            hash
+          ),
+        }, msgs, case[1])
+        h.eq(first, buf_of(blame_win))
+      end
     end,
   },
   {

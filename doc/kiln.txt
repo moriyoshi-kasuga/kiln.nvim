@@ -446,8 +446,11 @@ together.
 		file as it was on the right and the cursor where the
 		change was. |CTRL-O| in the blame window goes back to
 		the blame before, and its file comes back with it. On a
-		line not committed yet, it blames HEAD. The motion |-|
-		of Vim is taken, as in fugitive; `k` moves up instead.
+		line not committed yet, it blames HEAD. On the commit
+		that added the file, or where git blamed no further
+		back, as in a shallow clone or with `--since`, it says
+		so. The motion |-| of Vim is taken, as in fugitive; `k`
+		moves up instead.
 		fugitive blames at the commit of the line itself, where
 		the line shows the same commit again and takes a second
 		step to go past it.

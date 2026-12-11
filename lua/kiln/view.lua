@@ -36,6 +36,7 @@ local ns = vim.api.nvim_create_namespace("kiln.view")
 ---@field orig? integer blame view: the number of the line in that commit
 ---@field previous? { hash: string, path: string } blame view: the parent of that commit
 ---  and the path of the file there
+---@field boundary? boolean blame view: git blamed no further back than that commit
 
 ---@class kiln.View
 ---@field name kiln.ViewName
