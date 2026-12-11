@@ -130,6 +130,11 @@ function M.open(opts)
       )
       return
     end
+    -- Beside a blame it goes to that blame, so in the blame it stays there.
+    local here = require("kiln.view").of_buf(vim.api.nvim_get_current_buf())
+    if here and here.name == "blame" then
+      return
+    end
     -- A file of a commit that kiln shows is blamed at that commit.
     local rev, path = opts.rev, vim.b.kiln_path
     if path then

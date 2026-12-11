@@ -116,7 +116,8 @@ records: https://github.com/moriyoshi-kasuga/kiln.nvim/tree/main/docs/adr
 			`--ignore-rev={rev}`. Options that change which
 			lines are blamed or how git prints them, such as
 			`-L` or `--reverse`, are refused. It takes no
-			{kind}. |kiln-blame|
+			{kind}. Beside a blame, it goes to the blame; in
+			the blame, it does nothing. |kiln-blame|
 >vim
 			:Kiln blame
 			:Kiln blame -w -C HEAD~3

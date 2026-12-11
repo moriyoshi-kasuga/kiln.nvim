@@ -518,7 +518,7 @@ return {
     end,
   },
   {
-    ":Kiln blame again beside the blame goes to it",
+    ":Kiln blame again beside the blame goes to it, and in the blame does nothing",
     function()
       local dir = h.repo(HISTORY)
       local file_win, blame_win = blame(dir, "g")
@@ -526,6 +526,15 @@ return {
       vim.cmd("Kiln blame")
       h.settle()
       h.eq(blame_win, vim.api.nvim_get_current_win())
+      h.eq(2, #vim.api.nvim_tabpage_list_wins(0))
+      local first = buf_of(blame_win)
+      local msgs, restore = h.capture_notify()
+      vim.cmd("Kiln blame HEAD~1")
+      h.settle()
+      restore()
+      h.eq({}, msgs)
+      h.eq(blame_win, vim.api.nvim_get_current_win())
+      h.eq(first, buf_of(blame_win))
       h.eq(2, #vim.api.nvim_tabpage_list_wins(0))
     end,
   },
