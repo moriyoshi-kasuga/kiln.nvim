@@ -5,8 +5,7 @@ A Git UI for Neovim in the spirit of
 buffers where the motions, visual mode and yanking of Vim work, and it is
 configured from a single Lua table.
 
-<img width="1400" height="900" alt="status" src="https://github.com/user-attachments/assets/2b9b7cf6-a206-44c9-853a-6fb9dfa1c57a" />
-
+<img width="1000" height="600" alt="status" src="STATUS_GIF" />
 
 - **Buffers, not menus.** Commands run from keys, most of them grouped by
   area under one prefix, such as `c` for commits and `r` for history. `g?`
@@ -40,22 +39,33 @@ fugitive, and the two can be installed together.
 
 ## Tour
 
-Folding a `fixup!` commit into its commit with `rf` and moving a commit with
-`rj`, from the log. `go` shows the git commands kiln ran.
+<details>
+<summary>Edit history from the log: fold a <code>fixup!</code> commit into its commit with <code>rf</code>, and move a commit with <code>rj</code></summary>
 
-<img width="1400" height="900" alt="log" src="https://github.com/user-attachments/assets/9fd88cb1-ede9-4ad5-ba33-349fe1e4fd0d" />
+<img width="1000" height="600" alt="log" src="LOG_GIF" />
 
-Comparing a branch with HEAD with `>` and deleting a merged branch with `x`,
-from the branch view. `gd` reviews what a branch added, the way a pull
-request shows it, and `cp` applies one of its files.
+</details>
 
-<img width="1400" height="900" alt="branch" src="https://github.com/user-attachments/assets/211db9f4-1536-4ad3-9345-abafd3e5ae8f" />
+<details>
+<summary>Compare a branch with HEAD with <code>&gt;</code> in the branch view, and review what it added with <code>gd</code>, the way a pull request shows it</summary>
 
-Cherry-picking a commit with `cp` from the log of another branch. It stops
-on a conflict: the status view lists it, `<CR>` opens the file at the
-conflict in the window below, `s` marks it resolved and `rr` continues.
+<img width="1000" height="600" alt="branch" src="BRANCH_GIF" />
 
-<img width="1400" height="900" alt="conflict" src="https://github.com/user-attachments/assets/bac27378-5834-4623-97f4-6d9afa544eff" />
+</details>
+
+<details>
+<summary>Blame a file with <code>:Kiln blame</code>, go back past the change of a line with <code>-</code>, and open the diff of its commit with <code>&lt;CR&gt;</code></summary>
+
+<img width="1000" height="600" alt="blame" src="BLAME_GIF" />
+
+</details>
+
+<details>
+<summary>Resolve a conflict between ours and theirs with <code>dv</code>, take a side with <code>d2o</code> or <code>d3o</code>, and continue with <code>rr</code></summary>
+
+<img width="1000" height="600" alt="conflict" src="CONFLICT_GIF" />
+
+</details>
 
 ## Requirements
 
@@ -179,7 +189,7 @@ mise run dev /some/repo # same, inside another repository
 mise run sandbox        # recreate the sandbox repository
 mise run test
 mise run fmt            # fmt:check and typecheck run in CI too
-mise run demo           # record demo/*.tape as GIFs; needs vhs on PATH
+mise run demo           # record demo/*.tape as GIFs in .tmp/demo; needs vhs on PATH
 ```
 
 What kiln is and the rules every change keeps are in
