@@ -104,6 +104,7 @@ return {
       local options = leaf_options(require("kiln.config").defaults, "")
       -- The default mappings are listed per key instead.
       options.mappings = nil
+      options["conflict.mappings"] = nil
       for path, value in pairs(options) do
         local found
         for i, line in ipairs(lines) do

@@ -137,7 +137,8 @@ The commit message opens in a buffer: `:wq` commits, and `:q` (or `:q!`
 once edited) aborts. The same goes for the messages of `rw` and `rq` and the
 todo list of `ri`. When a rebase or a cherry-pick stops on a conflict, the
 status view lists the files under Unmerged: `<CR>` opens one at the conflict,
-`s` marks it resolved once the markers are gone, and `rr` continues.
+`dv` shows it between ours and theirs, `s` marks it resolved once the markers
+are gone, and `rr` continues.
 
 Everything else is in `:help kiln`: every key, the configuration, custom
 mappings and the Lua API.

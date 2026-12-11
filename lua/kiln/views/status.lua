@@ -19,10 +19,6 @@ local checks = require("kiln.checks")
 ---@field conflicts? kiln.Conflict[] unmerged files: the conflicts left in the worktree file, nil
 ---  when the file is not there
 
----@class kiln.Conflict
----@field lnum integer line of the opening marker in the file
----@field lines string[] from the opening to the closing marker
-
 ---@class kiln.StatusSection
 ---@field key "unmerged"|"untracked"|"unstaged"|"staged"|"unpushed"|"unpulled"|"stashes"
 ---@field title string
@@ -203,21 +199,8 @@ local function untracked_diff(root, path)
   return d
 end
 
-local MARKER = { ["<"] = true, ["|"] = true, ["="] = true, [">"] = true }
-
----Whether `l` is a conflict marker: seven of `<`, `|`, `=` or `>`, then a
----space or nothing, as git diff --check finds them.
----@param l string
----@return boolean
-local function is_marker(l)
-  local c = l:sub(1, 1)
-  return MARKER[c] == true and l:sub(1, 7) == c:rep(7) and (#l == 7 or l:sub(8, 8) == " ")
-end
-
 ---The conflicts marked in the worktree file at `path`, nil when it cannot be
----read. A conflict starts at any marker, so that one left alone after the
----others were removed still counts, and ends at `>>>>>>>` or the end of the
----file.
+---read.
 ---@param path string
 ---@return kiln.Conflict[]?
 local function read_conflicts(path)
@@ -225,24 +208,7 @@ local function read_conflicts(path)
   if not ok or vim.fn.filereadable(path) == 0 then
     return nil
   end
-  local out, cur = {}, nil
-  for i, l in ipairs(lines) do
-    local marker = is_marker(l)
-    if not cur and marker then
-      cur = { lnum = i, lines = {} }
-    end
-    if cur then
-      table.insert(cur.lines, l)
-      if marker and l:sub(1, 1) == ">" then
-        table.insert(out, cur)
-        cur = nil
-      end
-    end
-  end
-  if cur then
-    table.insert(out, cur)
-  end
-  return out
+  return parse.conflicts(lines)
 end
 
 ---Fetch the state from git. Must run inside a coroutine.
@@ -502,7 +468,7 @@ local function add_conflicts(add, fid, file)
       vim.tbl_extend("force", node, { id = cid, lnum = c.lnum })
     )
     for i, l in ipairs(c.lines) do
-      add({ { "  " }, { l, is_marker(l) and "KilnHunkHeader" or "KilnDiffContext" } }, {
+      add({ { "  " }, { l, parse.is_marker(l) and "KilnHunkHeader" or "KilnDiffContext" } }, {
         kind = "conflict",
         id = cid .. ":" .. i,
         section = file.section,

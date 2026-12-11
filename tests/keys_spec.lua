@@ -41,6 +41,24 @@ local function close_tab()
   vim.cmd("tabclose")
 end
 
+-- A merge that stops on conflicts: f is changed by both sides, and d is
+-- deleted by them.
+local CONFLICT = [[
+printf '1\n2\n3\n' > f && echo d > d && git add . && git commit -qm base
+git switch -qc other && printf '1\ntheirs\n3\n' > f && git rm -q d && git commit -qam other
+git switch -q main && printf '1\nours\n3\n' > f && echo d2 > d && git commit -qam ours
+git merge -q other >/dev/null 2>&1 || true
+]]
+
+---The buffers of the three windows of the conflict in the current tab, left
+---first: ours, the worktree and theirs.
+local function wait_conflict_tab()
+  h.wait(function()
+    return #diff_wins() == 3
+  end, "conflict tab")
+  return vim.tbl_map(vim.api.nvim_win_get_buf, diff_wins())
+end
+
 return {
   {
     "]] and [[ jump between the sections of the branch and diff views",
@@ -408,6 +426,114 @@ return {
       restore()
       assert(ok, err)
       h.eq("kept", vim.fn.getreg("a"))
+    end,
+  },
+  {
+    "dv on an unmerged file shows ours, the worktree and theirs, the cursor in the worktree",
+    function()
+      local dir = h.repo(CONFLICT)
+      open(dir, { view = "status" })
+      at("^U f$")
+      vim.cmd("normal dv")
+      local bufs = wait_conflict_tab()
+      h.eq(("kiln://show/%s//ours:f"):format(dir), vim.api.nvim_buf_get_name(bufs[1]))
+      h.eq(vim.fs.joinpath(dir, "f"), vim.api.nvim_buf_get_name(bufs[2]))
+      h.eq(("kiln://show/%s//theirs:f"):format(dir), vim.api.nvim_buf_get_name(bufs[3]))
+      h.eq(vim.split(h.sh(dir, "git show :2:f"), "\n", { trimempty = true }), h.lines(bufs[1]))
+      h.eq(vim.split(h.sh(dir, "git show :3:f"), "\n", { trimempty = true }), h.lines(bufs[3]))
+      h.eq(false, vim.bo[bufs[1]].modifiable)
+      h.eq(false, vim.bo[bufs[3]].modifiable)
+      h.eq(bufs[2], vim.api.nvim_get_current_buf())
+      h.eq(1, vim.fn.line("."))
+      close_tab()
+      h.eq("UU f\n", h.sh(dir, "git status --porcelain -- f"), "nothing is staged")
+      -- On a line of a conflict, the worktree opens at that line.
+      vim.cmd("normal >")
+      local header = at("^  Conflict at line")
+      local lnum = tonumber(h.lines()[header]:match("%d+"))
+      -- The line below the marker.
+      vim.cmd("normal 2j")
+      vim.cmd("normal dv")
+      wait_conflict_tab()
+      h.eq(lnum + 1, vim.fn.line("."))
+      close_tab()
+      -- The side that deleted the file is empty.
+      at("^U d ")
+      vim.cmd("normal dv")
+      bufs = wait_conflict_tab()
+      h.eq({ "d2" }, h.lines(bufs[1]))
+      h.eq({ "" }, h.lines(bufs[3]))
+      close_tab()
+    end,
+  },
+  {
+    "d2o and d3o take a hunk from ours and theirs, and go when the sides close",
+    function()
+      local dir = h.repo(CONFLICT)
+      open(dir, { view = "status" })
+      at("^U f$")
+      vim.cmd("normal dv")
+      local bufs = wait_conflict_tab()
+      local function keys()
+        local out = {}
+        for _, m in ipairs(vim.api.nvim_buf_get_keymap(bufs[2], "n")) do
+          table.insert(out, m.lhs)
+        end
+        table.sort(out)
+        return out
+      end
+      h.eq({ "d2o", "d3o" }, keys())
+      -- Anywhere inside the markers, the conflict is taken whole, though
+      -- linematch splits it into pieces line by line.
+      h.eq(true, vim.o.diffopt:find("linematch") ~= nil)
+      vim.api.nvim_win_set_cursor(0, { 2, 0 })
+      vim.cmd("normal d2o")
+      h.eq({ "1", "ours", "3" }, h.lines(bufs[2]))
+      vim.cmd("silent normal u")
+      vim.api.nvim_win_set_cursor(0, { 4, 0 })
+      vim.cmd("normal d3o")
+      h.eq({ "1", "theirs", "3" }, h.lines(bufs[2]))
+      vim.cmd("silent write")
+      h.eq("1\ntheirs\n3\n", h.sh(dir, "cat f"))
+      -- Outside the markers, it is :diffget.
+      vim.api.nvim_win_set_cursor(0, { 2, 0 })
+      vim.cmd("normal d2o")
+      h.eq({ "1", "ours", "3" }, h.lines(bufs[2]))
+      vim.cmd("silent edit!")
+      close_tab()
+      h.settle()
+      h.eq({}, keys())
+      -- Another buffer in one of the windows ends them too.
+      vim.cmd("normal dv")
+      wait_conflict_tab()
+      h.eq({ "d2o", "d3o" }, keys())
+      vim.cmd("enew")
+      h.settle()
+      h.eq({}, keys())
+      close_tab()
+    end,
+  },
+  {
+    ":Kiln diffsplit on a conflicted file shows its conflict, and blame refuses its sides",
+    function()
+      local dir = h.repo(CONFLICT)
+      vim.cmd.cd(dir)
+      vim.cmd.edit("f")
+      local file = vim.api.nvim_get_current_buf()
+      vim.cmd("Kiln diffsplit")
+      local bufs = wait_conflict_tab()
+      h.eq(file, bufs[2])
+      vim.api.nvim_set_current_buf(bufs[1])
+      local msgs, restore = h.capture_notify()
+      vim.cmd("Kiln blame")
+      restore()
+      h.eq({ "kiln: a side of a conflict is not blamed; blame the file in the worktree" }, msgs)
+      close_tab()
+      -- A revision given compares with it, as for any file.
+      vim.api.nvim_set_current_buf(file)
+      vim.cmd("Kiln diffsplit HEAD")
+      wait_diff_tab()
+      close_tab()
     end,
   },
   {

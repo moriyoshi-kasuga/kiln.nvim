@@ -99,7 +99,9 @@ records: https://github.com/moriyoshi-kasuga/kiln.nvim/tree/main/docs/adr
 :Kiln diffsplit [{rev}]	Show the file of the current buffer beside its
 			version in the index, or in {rev}, as `dv` does: in
 			a new tab page, and the index side can be edited.
-			It takes no {kind}.
+			Without {rev}, a conflicted file shows the sides
+			of its conflict (|kiln-conflicts|). It takes no
+			{kind}.
 >vim
 			:Kiln diffsplit
 			:Kiln diffsplit HEAD
@@ -294,7 +296,9 @@ Copying and diffing ~
 		(the file in the worktree when the right side is HEAD).
 		On a line of a diff, the cursor goes to that line of
 		the right side, as with `<CR>`.
-		Untracked and unmerged files are refused. A worktree
+		On an unmerged file, it shows the sides of the
+		conflict instead (|kiln-conflicts|). Untracked files
+		are refused. A worktree
 		side is the file itself and can be edited. The index
 		side can be edited too: writing it stages what it
 		holds, so |:diffput| into it and |:w| stage a hunk.
@@ -732,6 +736,18 @@ added is marked after its name, such as `(deleted by them)`, and has no
 markers: `s` keeps the file as it is in the worktree; to take the deletion,
 delete the file, then press `s`. `rr` then continues.
 
+`dv` on an unmerged file, or |:Kiln-diffsplit| in it, shows the file in the
+worktree between the sides of the conflict in a new tab page, as fugitive's
+`:Gvdiffsplit!` does: ours on the left, theirs on the right, and the cursor
+in the middle, on the line of the conflict under the cursor. The sides are
+read-only, and a side that deleted the file is empty. With three windows in
+diff mode, |do| does not know which side to take: in the file, `d2o` takes
+ours and `d3o` theirs, as in fugitive. Inside the markers, they take the
+whole conflict, which 'diffopt' "linematch" would split into pieces; outside,
+they are |:diffget| from that side. The keys are mapped in the file only
+while the sides are shown (|kiln-config-conflict|). Nothing is staged when
+the tab page closes: `s` marks the file resolved, as above.
+
 kiln has no key to take one side for a whole file, as fugitive's `2X` and
 `3X` do; run git from the file, then press `s` on it: >vim
 	:Kiln git checkout --ours -- %
@@ -1156,6 +1172,21 @@ mappings	(default: per view, see |kiln-keys|)
 	`blame`, and `common` for every view at once.
 	See |kiln-mappings|.
 
+                                               *kiln-config-conflict*
+conflict.mappings
+		(default: `d2o` and `d3o`, see |kiln-conflicts|)
+	Keys in the file between the sides of a conflict. A value is
+	`"ours"` or `"theirs"`, or a table that also limits the modes and
+	sets the description, as in |kiln-mappings|. The file is not a
+	view, so `common` does not reach them. Keys given are added to
+	the defaults: >lua
+	require("kiln").setup({
+	  conflict = {
+	    mappings = { ["<leader>co"] = "ours", ["<leader>ct"] = "theirs" },
+	  },
+	})
+<
+
 ==============================================================================
 20. MAPPINGS AND ACTIONS                                       *kiln-mappings*
 
@@ -1493,6 +1524,7 @@ Several commands of fugitive are done with |:Kiln-git| or
 	:Gread			:Kiln git restore %
 	:Gread {rev}:%		:Kiln git restore --source={rev} %
 	:Gdiffsplit [{rev}]	:Kiln diffsplit [{rev}]
+	:Gvdiffsplit!		:Kiln diffsplit, in a conflicted file
 	:Git blame		:Kiln blame
 	:Gedit {rev}:%		:Kiln diffsplit {rev}, or <CR> on the file in
 				the log

@@ -3,6 +3,7 @@ local M = {}
 ---@alias kiln.Kind "tab"|"split"|"vsplit"|"replace"|"float"|"previous"
 ---@alias kiln.Action string|fun(ctx: kiln.Ctx)
 ---@alias kiln.MappingSpec kiln.Action|false|{ [1]: kiln.Action, mode?: string|string[], desc?: string }
+---@alias kiln.ConflictMappingSpec "ours"|"theirs"|false|{ [1]: "ours"|"theirs", mode?: string|string[], desc?: string }
 
 M.KINDS = { "tab", "split", "vsplit", "replace", "float", "previous" }
 
@@ -22,6 +23,7 @@ M.KINDS = { "tab", "split", "vsplit", "replace", "float", "previous" }
 ---@field diff? { kind?: kiln.KindOrFalse, syntax?: boolean, word_diff?: boolean, max_highlight_lines?: integer }
 ---@field open_file? { kind?: kiln.Kind }
 ---@field window? { float?: { width?: number, height?: number, border?: string|string[] } }
+---@field conflict? { mappings?: table<string, kiln.ConflictMappingSpec> }
 ---@field default_mappings? boolean
 ---@field mappings? table<"common"|"status"|"log"|"branch"|"diff"|"blame", table<string, kiln.MappingSpec>>
 
@@ -67,6 +69,16 @@ M.defaults = {
     max_highlight_lines = 500,
   },
   open_file = { kind = "previous" },
+  conflict = {
+    -- Keys in the file between the sides of a conflict, which take the hunk
+    -- under the cursor from ours or theirs, as in fugitive: the number is the
+    -- stage of the side. Normal mode only, so that d in visual mode does not
+    -- wait for a second key.
+    mappings = {
+      ["d2o"] = { "ours", mode = "n" },
+      ["d3o"] = { "theirs", mode = "n" },
+    },
+  },
   window = {
     -- Fractions of the editor size. `border` is unset, so 'winborder' applies.
     float = { width = 0.8, height = 0.8 },
@@ -320,8 +332,9 @@ end
 
 ---What is wrong with the mapping `spec`, if anything.
 ---@param spec any
+---@param names? string[] the action names it may take, instead of those of the views
 ---@return string?
-local function check_spec(spec)
+local function check_spec(spec, names)
   if spec == false then
     return nil
   end
@@ -338,7 +351,19 @@ local function check_spec(spec)
       return "desc: expected a string, got " .. vim.inspect(spec.desc)
     end
   end
-  if type(action) == "string" then
+  if names then
+    if not vim.list_contains(names, action) then
+      return ("expected %s or false, got %s"):format(
+        table.concat(
+          vim.tbl_map(function(n)
+            return ("%q"):format(n)
+          end, names),
+          " or "
+        ),
+        vim.inspect(spec)
+      )
+    end
+  elseif type(action) == "string" then
     if not require("kiln.descriptions")[action] then
       return "unknown action " .. action
     end
@@ -374,10 +399,41 @@ local function check_mappings(mappings, warnings)
   end
 end
 
+-- The actions of the keys in the file between the sides of a conflict.
+M.CONFLICT_ACTIONS = { "ours", "theirs" }
+
+---Take the mappings of the conflict out of `opts`, keeping those that are
+---valid, and say what is not in `warnings`.
+---@param opts table changed in place
+---@param warnings string[]
+---@return table<string, kiln.ConflictMappingSpec>
+local function take_conflict_mappings(opts, warnings)
+  local conflict = opts.conflict
+  if type(conflict) ~= "table" or conflict.mappings == nil then
+    return {}
+  end
+  local tbl = conflict.mappings
+  conflict.mappings = nil
+  if type(tbl) ~= "table" then
+    table.insert(warnings, "conflict.mappings: expected a table, got " .. vim.inspect(tbl))
+    return {}
+  end
+  for lhs, spec in pairs(tbl) do
+    local err = type(lhs) ~= "string" and "expected a key sequence"
+      or check_spec(spec, M.CONFLICT_ACTIONS)
+    if err then
+      table.insert(warnings, ("conflict.mappings[%s]: %s"):format(vim.inspect(lhs), err))
+      tbl[lhs] = nil
+    end
+  end
+  return tbl
+end
+
 ---@param opts? kiln.Config
 function M.setup(opts)
   opts = vim.deepcopy(opts or {})
   local warnings = {}
+  local conflict_mappings = take_conflict_mappings(opts, warnings)
   -- Mappings are merged per key later (keys need normalizing), so keep them out of deep_extend.
   local user_mappings = opts.mappings or {}
   opts.mappings = nil
@@ -392,6 +448,10 @@ function M.setup(opts)
     vim.notify("kiln: setup:\n" .. table.concat(warnings, "\n"), vim.log.levels.WARN)
   end
   M.options = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), opts)
+  M.options.conflict.mappings = M.merge_mappings(
+    M.options.default_mappings and M.defaults.conflict.mappings or {},
+    conflict_mappings
+  )
   M.options.mappings = {}
   for view, defaults in pairs(M.default_mappings) do
     M.options.mappings[view] = M.merge_mappings(
@@ -481,5 +541,8 @@ end
 function M.kind_for(view)
   return M.options[view].kind or M.options.kind
 end
+
+-- Before setup(), the default keys of the conflict, as setup() leaves them.
+M.options.conflict.mappings = M.merge_mappings(M.defaults.conflict.mappings)
 
 return M

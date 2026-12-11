@@ -135,6 +135,14 @@ function M.open(opts)
     if here and here.name == "blame" then
       return
     end
+    -- A stage is no commit to blame the file at.
+    if vim.b.kiln_stage then
+      vim.notify(
+        "kiln: a side of a conflict is not blamed; blame the file in the worktree",
+        vim.log.levels.ERROR
+      )
+      return
+    end
     -- A file of a commit that kiln shows is blamed at that commit.
     local rev, path = opts.rev, vim.b.kiln_path
     if path then

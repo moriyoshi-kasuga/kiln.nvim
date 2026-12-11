@@ -1,7 +1,7 @@
--- Two versions of a file side by side in Neovim's diff mode, in a new tab.
--- A side in the worktree is the file itself, so it can be edited and saved.
--- The index side can be edited too, and writing it stages its lines; the
--- other sides are read-only buffers of what git has.
+-- Versions of a file side by side in Neovim's diff mode, in a new tab: two,
+-- or the three of a conflict. A side in the worktree is the file itself, so
+-- it can be edited and saved. The index side can be edited too, and writing
+-- it stages its lines; the other sides are read-only buffers of what git has.
 local async = require("kiln.async")
 local ui = require("kiln.ui")
 
@@ -10,6 +10,7 @@ local M = {}
 ---@class kiln.DiffSide
 ---@field path string path in the repository
 ---@field rev? string revision to read the file from ("" is the index)
+---@field stage? integer stage of the index to read the file from, in a conflict
 ---@field label? string names the revision in the buffer name
 ---@field worktree? boolean the file in the worktree
 
@@ -120,6 +121,7 @@ local function scratch(repo, side, lines, editable, fileformat)
     if side.rev and side.rev ~= "" then
       vim.b[buf].kiln_rev = side.rev
     end
+    vim.b[buf].kiln_stage = side.stage
   elseif vim.bo[buf].modified then
     return buf
   end
@@ -189,11 +191,9 @@ local function load(repo, side)
   end
   -- The blob is resolved first, so that the buffer holds exactly the blob
   -- recorded for the index side.
-  local rp = repo:git(
-    -- The index as :0:, so that a path such as 1:x is not read as a stage.
-    { "rev-parse", "--verify", "-q", (side.rev == "" and ":0" or side.rev) .. ":" .. side.path },
-    { read = true }
-  )
+  -- The index as :0:, so that a path such as 1:x is not read as a stage.
+  local rev = side.stage and ":" .. side.stage or side.rev == "" and ":0" or side.rev
+  local rp = repo:git({ "rev-parse", "--verify", "-q", rev .. ":" .. side.path }, { read = true })
   local blob = rp.code == 0 and vim.trim(rp.stdout) or nil
   -- As bytes: in text mode the CR of CRLF line endings would be lost, and
   -- writing the index side would change every line.
@@ -225,35 +225,175 @@ local function load(repo, side)
   return buf
 end
 
----Open `left` and `right` side by side in a new tab, the cursor on the right,
----at line `lnum` of it when given.
+---Open `sides` side by side in a new tab, left to right, the cursor in the
+---window of `sides[focus]`, at line `lnum` of it when given.
 ---Inside kiln.async.run.
 ---@param repo kiln.Repo
----@param left kiln.DiffSide
----@param right kiln.DiffSide
+---@param sides kiln.DiffSide[]
+---@param focus integer
 ---@param lnum? integer
-local function show(repo, left, right, lnum)
-  local lbuf = load(repo, left)
-  local rbuf = load(repo, right)
-  if lbuf == rbuf then
-    ui.notify("both sides are the same buffer", vim.log.levels.WARN)
-    return
+---@return integer[]? bufs, integer[]? wins of the sides, in their order
+local function show(repo, sides, focus, lnum)
+  local bufs = {} ---@type integer[]
+  for i, side in ipairs(sides) do
+    bufs[i] = load(repo, side)
+    for j = 1, i - 1 do
+      if bufs[j] == bufs[i] then
+        ui.notify("both sides are the same buffer", vim.log.levels.WARN)
+        return
+      end
+    end
   end
   vim.cmd("tabnew")
   local placeholder = vim.api.nvim_get_current_buf()
-  vim.api.nvim_win_set_buf(0, rbuf)
-  vim.cmd("diffthis")
-  vim.cmd("leftabove vsplit")
-  vim.api.nvim_win_set_buf(0, lbuf)
-  vim.cmd("diffthis")
-  vim.cmd("wincmd l")
-  if vim.api.nvim_buf_is_valid(placeholder) and placeholder ~= lbuf and placeholder ~= rbuf then
+  local wins = {} ---@type integer[]
+  for i, buf in ipairs(bufs) do
+    if i > 1 then
+      vim.cmd("rightbelow vsplit")
+    end
+    vim.api.nvim_win_set_buf(0, buf)
+    vim.cmd("diffthis")
+    wins[i] = vim.api.nvim_get_current_win()
+  end
+  vim.cmd("wincmd =")
+  vim.api.nvim_set_current_win(wins[focus])
+  if vim.api.nvim_buf_is_valid(placeholder) and not vim.list_contains(bufs, placeholder) then
     vim.api.nvim_buf_delete(placeholder, { force = true })
   end
   if lnum then
-    local last = vim.api.nvim_buf_line_count(rbuf)
+    local last = vim.api.nvim_buf_line_count(bufs[focus])
     vim.api.nvim_win_set_cursor(0, { math.min(math.max(lnum, 1), last), 0 })
   end
+  return bufs, wins
+end
+
+local conflicts = 0
+
+-- How many conflicts show each buffer of the worktree, which keeps its keys
+-- until the last of them ends.
+local shown = {} ---@type table<integer, integer>
+
+---Map the keys of `conflict.mappings` in `worktree`, the file between the
+---sides `ours` and `theirs`.
+---@param worktree integer
+---@param ours integer
+---@param theirs integer
+local function map_keys(worktree, ours, theirs)
+  local sides = { ours = ours, theirs = theirs }
+  local descs = { ours = "take the hunk from ours", theirs = "take the hunk from theirs" }
+  for _, m in pairs(require("kiln.config").options.conflict.mappings) do
+    local side = sides[m.action]
+    local function get(range)
+      vim.cmd(("%sdiffget %d"):format(range, side))
+      vim.cmd("diffupdate")
+    end
+    local function get_conflict()
+      -- linematch in 'diffopt', a default of Neovim, splits a conflict into
+      -- pieces line by line, and :diffget would take one: inside the
+      -- markers, it takes the conflict whole.
+      local lnum = vim.fn.line(".")
+      for _, c in
+        ipairs(require("kiln.parse").conflicts(vim.api.nvim_buf_get_lines(0, 0, -1, false)))
+      do
+        local last = c.lnum + #c.lines - 1
+        if lnum >= c.lnum and lnum <= last then
+          get(("%d,%d"):format(c.lnum, last))
+          return
+        end
+      end
+      get("")
+    end
+    local opts = { buffer = worktree, desc = "kiln: " .. (m.desc or descs[m.action]) }
+    if vim.list_contains(m.modes, "n") then
+      vim.keymap.set("n", m.lhs, get_conflict, opts)
+    end
+    if vim.list_contains(m.modes, "x") then
+      vim.keymap.set("x", m.lhs, function()
+        local a, b = vim.fn.line("v"), vim.fn.line(".")
+        vim.api.nvim_feedkeys(vim.keycode("<Esc>"), "nx", false)
+        get(("%d,%d"):format(math.min(a, b), math.max(a, b)))
+      end, opts)
+    end
+  end
+end
+
+---Remove the keys `map_keys` mapped in `worktree`.
+---@param worktree integer
+local function unmap_keys(worktree)
+  if not vim.api.nvim_buf_is_valid(worktree) then
+    return
+  end
+  for _, m in pairs(require("kiln.config").options.conflict.mappings) do
+    for _, mode in ipairs(m.modes) do
+      pcall(vim.keymap.del, mode, m.lhs, { buffer = worktree })
+    end
+  end
+end
+
+---Map the keys of the conflict in the buffer of the worktree, and remove them
+---once one of `wins` no longer shows its buffer of `bufs`: it is closed, with
+---its tab page or alone, or shows another buffer.
+---@param wins integer[]
+---@param bufs integer[] ours, the worktree and theirs
+local function watch_conflict(wins, bufs)
+  local worktree = bufs[2]
+  shown[worktree] = (shown[worktree] or 0) + 1
+  map_keys(worktree, bufs[1], bufs[3])
+  conflicts = conflicts + 1
+  local group = vim.api.nvim_create_augroup("kiln.conflict." .. conflicts, { clear = true })
+  local done = false
+  local function check()
+    if done then
+      return
+    end
+    for i, win in ipairs(wins) do
+      if not vim.api.nvim_win_is_valid(win) or vim.api.nvim_win_get_buf(win) ~= bufs[i] then
+        done = true
+        vim.api.nvim_del_augroup_by_id(group)
+        shown[worktree] = shown[worktree] - 1
+        if shown[worktree] == 0 then
+          shown[worktree] = nil
+          unmap_keys(worktree)
+        end
+        return
+      end
+    end
+  end
+  -- Scheduled: a window that is closing is still valid.
+  vim.api.nvim_create_autocmd({ "WinClosed", "BufWinEnter" }, {
+    group = group,
+    callback = function()
+      vim.schedule(check)
+    end,
+  })
+end
+
+---Open the three sides of the conflicted file `path` in a new tab: ours, the
+---file in the worktree, and theirs, the cursor in the worktree at line
+---`lnum` when given. A side the conflict lacks, such as that of a side that
+---deleted the file, is empty. Inside kiln.async.run.
+---@param repo kiln.Repo
+---@param path string
+---@param lnum? integer
+local function show_conflict(repo, path, lnum)
+  local bufs, wins = show(repo, {
+    { stage = 2, label = "ours", path = path },
+    { worktree = true, path = path },
+    { stage = 3, label = "theirs", path = path },
+  }, 2, lnum)
+  if bufs and wins then
+    watch_conflict(wins, bufs)
+  end
+end
+
+---Open the three sides of the conflicted file `path`, as `show_conflict`.
+---@param repo kiln.Repo
+---@param path string
+---@param lnum? integer
+function M.open_conflict(repo, path, lnum)
+  async.run(function()
+    show_conflict(repo, path, lnum)
+  end)
 end
 
 ---Open `left` and `right` side by side in a new tab, the cursor on the right,
@@ -268,12 +408,13 @@ function M.open(repo, left, right, lnum)
     if type(lnum) == "function" then
       lnum = lnum()
     end
-    show(repo, left, right, lnum --[[@as integer?]])
+    show(repo, { left, right }, 2, lnum --[[@as integer?]])
   end)
 end
 
 ---Open the file at `path` in the worktree beside its version at `rev`, or in
----the index when `rev` is nil, as `:Kiln diffsplit` does.
+---the index when `rev` is nil, as `:Kiln diffsplit` does. Without `rev`, a
+---conflicted file opens with the sides of its conflict.
 ---@param repo kiln.Repo
 ---@param path string path in the repository
 ---@param rev? string
@@ -288,8 +429,15 @@ function M.open_file(repo, path, rev)
         return
       end
     end
+    if not rev then
+      local res = repo:git({ "ls-files", "--unmerged", "--", path }, { read = true })
+      if res.code == 0 and res.stdout ~= "" then
+        show_conflict(repo, path)
+        return
+      end
+    end
     local left = rev and { rev = rev, path = path } or { rev = "", label = "index", path = path }
-    show(repo, left, { worktree = true, path = path })
+    show(repo, { left, { worktree = true, path = path } }, 2)
   end)
 end
 

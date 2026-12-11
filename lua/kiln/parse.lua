@@ -609,4 +609,45 @@ function M.blame(out)
   return lines
 end
 
+---@class kiln.Conflict
+---@field lnum integer line of the opening marker in the file
+---@field lines string[] from the opening to the closing marker
+
+local MARKER = { ["<"] = true, ["|"] = true, ["="] = true, [">"] = true }
+
+---Whether `l` is a conflict marker: seven of `<`, `|`, `=` or `>`, then a
+---space or nothing, as git diff --check finds them.
+---@param l string
+---@return boolean
+function M.is_marker(l)
+  local c = l:sub(1, 1)
+  return MARKER[c] == true and l:sub(1, 7) == c:rep(7) and (#l == 7 or l:sub(8, 8) == " ")
+end
+
+---The conflicts marked in the `lines` of a file. A conflict starts at any
+---marker, so that one left alone after the others were removed still counts,
+---and ends at `>>>>>>>` or the end of the file.
+---@param lines string[]
+---@return kiln.Conflict[]
+function M.conflicts(lines)
+  local out, cur = {}, nil
+  for i, l in ipairs(lines) do
+    local marker = M.is_marker(l)
+    if not cur and marker then
+      cur = { lnum = i, lines = {} }
+    end
+    if cur then
+      table.insert(cur.lines, l)
+      if marker and l:sub(1, 1) == ">" then
+        table.insert(out, cur)
+        cur = nil
+      end
+    end
+  end
+  if cur then
+    table.insert(out, cur)
+  end
+  return out
+end
+
 return M

@@ -176,6 +176,49 @@ return {
     end,
   },
   {
+    "the keys of a conflict add to their defaults, take ours or theirs, and go with default_mappings",
+    function()
+      local orig = vim.notify
+      vim.notify = function() end
+      config.setup({
+        conflict = {
+          mappings = {
+            ["<leader>co"] = "ours",
+            ["X"] = { "theirs", mode = "x", desc = "Theirs" },
+            ["Y"] = "stage",
+            ["Z"] = function() end,
+          },
+        },
+      })
+      vim.notify = orig
+      table.sort(config.warnings)
+      h.eq({
+        'conflict.mappings["Y"]: expected "ours" or "theirs" or false, got "stage"',
+        'conflict.mappings["Z"]: expected "ours" or "theirs" or false, got <function 1>',
+      }, config.warnings)
+      local m = config.options.conflict.mappings
+      local keys = vim.tbl_map(function(k)
+        return { m[k].lhs, m[k].action, m[k].modes }
+      end, vim.tbl_keys(m))
+      table.sort(keys, function(a, b)
+        return a[1] < b[1]
+      end)
+      h.eq({
+        { "<leader>co", "ours", { "n", "x" } },
+        { "X", "theirs", { "x" } },
+        { "d2o", "ours", { "n" } },
+        { "d3o", "theirs", { "n" } },
+      }, keys)
+      h.eq("Theirs", m.X.desc)
+      -- Not keys of a view: common does not reach them.
+      config.setup({ mappings = { common = { ["d2o"] = "close" } } })
+      h.eq("ours", config.options.conflict.mappings.d2o.action)
+      config.setup({ default_mappings = false })
+      h.eq({}, config.options.conflict.mappings)
+      config.setup({})
+    end,
+  },
+  {
     "setup warns about mappings that are not valid, and ignores them",
     function()
       local orig = vim.notify

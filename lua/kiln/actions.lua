@@ -1338,10 +1338,11 @@ function M.git_cmdline(ctx)
   vim.api.nvim_feedkeys(keys, "n", false)
 end
 
----Show the two sides of the file under the cursor side by side in Neovim's
----diff mode, in a new tab: index and worktree for an unstaged file, HEAD and
----index for a staged one, the parent and the commit for a file of a commit,
----and the two sides of the range in the diff view (the worktree for HEAD).
+---Show the sides of the file under the cursor side by side in Neovim's diff
+---mode, in a new tab: index and worktree for an unstaged file, HEAD and index
+---for a staged one, ours, worktree and theirs for an unmerged one, the parent
+---and the commit for a file of a commit, and the two sides of the range in the
+---diff view (the worktree for HEAD).
 ---@param ctx kiln.Ctx
 function M.diff_split(ctx)
   local view = ctx._view
@@ -1382,9 +1383,15 @@ function M.diff_split(ctx)
     elseif f.section == "staged" then
       left = { rev = "HEAD", path = f.entry.orig_path or f.path }
       right = { rev = "", label = "index", path = f.path }
+    elseif f.section == "unmerged" then
+      -- On a line of a conflict, the worktree opens at that line, as <CR>
+      -- opens it.
+      local at = n.kind == "conflict" and n.lnum or nil
+      require("kiln.diffsplit").open_conflict(view.repo, f.path, at)
+      return
     else
       ui.notify(
-        ("%s shows unstaged and staged files; %s has no other side here"):format(
+        ("%s shows unstaged, staged and unmerged files; %s has no other side here"):format(
           ui.key("diff_split"),
           f.path
         )
