@@ -127,6 +127,17 @@ return {
     end,
   },
   {
+    "the cursor of the blame follows the file in Insert mode too",
+    function()
+      local dir = h.repo(HISTORY)
+      local file_win, blame_win = blame(dir, "g")
+      vim.api.nvim_set_current_win(file_win)
+      vim.api.nvim_win_set_cursor(file_win, { 3, 0 })
+      vim.api.nvim_exec_autocmds("CursorMovedI", {})
+      h.eq(3, vim.api.nvim_win_get_cursor(blame_win)[1])
+    end,
+  },
+  {
     "the file stays at the lines it showed, as the blame opens beside it",
     function()
       local dir = h.repo("seq 1 300 > f && git add f && git commit -qm 'Add f'")

@@ -398,7 +398,7 @@ local function watch(s)
     local col = vim.api.nvim_win_get_cursor(to)[2]
     pcall(vim.api.nvim_win_set_cursor, to, { math.min(lnum, last), col })
   end
-  vim.api.nvim_create_autocmd("CursorMoved", {
+  vim.api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI" }, {
     group = s.group,
     callback = function()
       local win = vim.api.nvim_get_current_win()
