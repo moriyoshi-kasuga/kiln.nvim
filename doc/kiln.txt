@@ -425,9 +425,10 @@ Lines not committed, changes not written yet included, say so. The winbar
 of the blame shows the commit the file is blamed at, or `worktree`, and the
 path; that of the file shows the subject of the commit of the cursor line.
 The file is blamed again when it is written and when the repository
-changes. While the windows scroll together, the window of the file has
-'scrollbind' set, 'wrap' and 'foldenable' off and its own 'winbar'; they
-are set back when the blame closes.
+changes, not as it is edited: `R` blames the buffer as it is. While the
+windows scroll together, the window of the file has 'scrollbind' set,
+'wrap' and 'foldenable' off and its own 'winbar'; they are set back when
+the blame closes.
 
 A line of the blame is a commit line: the keys on commits act on the commit
 that last changed the line (|kiln-keys|), and `yp` copies the path of the

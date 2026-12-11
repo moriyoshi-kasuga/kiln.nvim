@@ -432,7 +432,9 @@ local function watch(s)
     end,
   })
   -- A file written from Neovim is blamed again; other changes of the
-  -- repository refresh it as they refresh the other views.
+  -- repository refresh it as they refresh the other views. Edits are not
+  -- followed as they are made, which would blame on a timer while the user
+  -- types: R blames the buffer as it is.
   vim.api.nvim_create_autocmd("BufWritePost", {
     group = s.group,
     callback = function(ev)

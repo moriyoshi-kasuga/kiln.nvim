@@ -564,6 +564,24 @@ return {
     end,
   },
   {
+    "changes not written are blamed by R, not as they are made",
+    function()
+      local dir = h.repo(HISTORY)
+      local file_win, blame_win = blame(dir, "g")
+      vim.api.nvim_set_current_win(file_win)
+      vim.api.nvim_buf_set_lines(0, 0, 0, false, { "zero" })
+      h.settle()
+      h.eq(5, #h.lines(buf_of(blame_win)), "not as they are made")
+      vim.api.nvim_set_current_win(blame_win)
+      vim.cmd("normal R")
+      h.wait(function()
+        return h.lines(buf_of(blame_win))[1] == "Not committed yet"
+      end, "the new line")
+      h.eq(6, #h.lines(buf_of(blame_win)))
+      assert(vim.bo[buf_of(file_win)].modified, "and nothing is written")
+    end,
+  },
+  {
     "ga in the diff view blames the file on the side of the line under the cursor",
     function()
       local dir = h.repo(HISTORY)
