@@ -564,6 +564,31 @@ return {
     end,
   },
   {
+    "the sides of a conflict open with the line of the cursor in the middle of the window",
+    function()
+      local dir = h.repo(
+        "seq 300 > f && git add f && git commit -qm base"
+          .. " && git switch -qc other && sed -i 's/^25$/b/' f && git commit -qam other"
+          .. " && git switch -q main && sed -i 's/^25$/B/' f && git commit -qam ours"
+          .. " && (git merge -q other >/dev/null 2>&1 || true)"
+      )
+      -- Line 25 is just below the window, where moving the cursor alone
+      -- would leave it at the bottom. Without folds, which leave nothing
+      -- above the line to scroll to.
+      local diffopt = vim.o.diffopt
+      vim.opt.diffopt:append("context:1000")
+      open(dir, { view = "status" })
+      at("^U f$")
+      vim.cmd("normal dv")
+      wait_conflict_tab()
+      h.eq(25, vim.fn.line("."))
+      local winline, middle = vim.fn.winline(), math.floor((vim.fn.winheight(0) + 1) / 2)
+      close_tab()
+      vim.o.diffopt = diffopt
+      assert(math.abs(winline - middle) <= 1, ("line %d of the window"):format(winline))
+    end,
+  },
+  {
     "the winbars of a conflict name ours and theirs, and go when it closes",
     function()
       ---The winbar of a side: its label, then the commit `rev` of `dir`.

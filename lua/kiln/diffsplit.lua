@@ -226,7 +226,8 @@ local function load(repo, side)
 end
 
 ---Open `sides` side by side in a new tab, left to right, the cursor in the
----window of `sides[focus]`, at line `lnum` of it when given.
+---window of `sides[focus]`, at line `lnum` of it when given, in the middle of
+---the window.
 ---Inside kiln.async.run.
 ---@param repo kiln.Repo
 ---@param sides kiln.DiffSide[]
@@ -263,6 +264,7 @@ local function show(repo, sides, focus, lnum)
   if lnum then
     local last = vim.api.nvim_buf_line_count(bufs[focus])
     vim.api.nvim_win_set_cursor(0, { math.min(math.max(lnum, 1), last), 0 })
+    vim.cmd("normal! zz")
   end
   return bufs, wins
 end
@@ -517,6 +519,9 @@ local function show_conflict(repo, path, lnum)
     local first = conflicts_in(bufs[2])[1]
     if first then
       vim.api.nvim_win_set_cursor(wins[2], { first.lnum, 0 })
+      vim.api.nvim_win_call(wins[2], function()
+        vim.cmd("normal! zz")
+      end)
     end
   end
   watch_conflict(wins, bufs, path)
