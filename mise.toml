@@ -27,45 +27,11 @@ run = '"$MISE_PROJECT_ROOT/dev/sandbox.sh" "$MISE_PROJECT_ROOT/.tmp/sandbox"'
 
 [tasks.demo]
 tools = { neovim = "{{vars.neovim}}" }
-description = "Record the GIFs of demo/*.tape into .tmp/demo, each in a fresh sandbox repository"
-usage = 'arg "[tape]..." help="Tapes to record instead of all of demo/*.tape: a name such as log, or a path"'
+description = "Record demo/*.tape, or the given tapes, as GIFs in .tmp/demo"
+usage = 'arg "[tape]..." help="Tapes to record, such as demo/log.tape"'
 # vhs drives a headless Chromium, which mise cannot provide, so it comes from
 # the system: nixpkgs#vhs and Homebrew's vhs bring Chromium, ttyd and ffmpeg.
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
-if ! command -v vhs >/dev/null; then
-  echo "vhs is not on PATH; try: nix shell nixpkgs#vhs, or brew install vhs" >&2
-  exit 1
-fi
-root="$MISE_PROJECT_ROOT"
-out="$root/.tmp/demo"
-mkdir -p "$out"
-if [ -n "${usage_tape:-}" ]; then
-  eval "tapes=($usage_tape)"
-  for i in "${!tapes[@]}"; do
-    case "${tapes[$i]}" in
-      */* | *.tape) ;;
-      *) tapes[$i]="$root/demo/${tapes[$i]}.tape" ;;
-    esac
-  done
-else
-  tapes=("$root"/demo/*.tape)
-fi
-# The views show the path of the repository, so the sandbox lives under a
-# short path in /tmp instead of inside this repository. A template is given
-# so that macOS does not pick its long $TMPDIR.
-tmp="$(mktemp -d /tmp/kiln.XXXXXX)"
-trap 'rm -rf "$tmp"' EXIT
-export KILN_ROOT="$root"
-export KILN_DEMO_REPO="$tmp/sandbox"
-for tape in "${tapes[@]}"; do
-  "$root/dev/sandbox.sh" "$KILN_DEMO_REPO" >/dev/null
-  name="$(basename "$tape" .tape)"
-  vhs --quiet --output "$out/$name.gif" "$tape"
-  echo "$out/$name.gif"
-done
-'''
+run = 'for tape in ${usage_tape:-demo/*.tape}; do vhs --quiet "$tape" || exit; done'
 
 [tasks.test]
 tools = { neovim = "{{vars.neovim}}" }

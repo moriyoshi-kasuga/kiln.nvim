@@ -1,42 +1,18 @@
-# Edit history from the log view, without a todo list, then look at the git
-# commands it ran.
-# Recorded by `mise run demo`, which sets KILN_ROOT and KILN_DEMO_REPO.
+# Fold a fixup! commit into its commit and move a commit, from the log view.
 
-Set Shell bash
-Set FontSize 16
-Set Width 1400
-Set Height 900
-Set Padding 16
-Set TypingSpeed 60ms
-Set Theme "Catppuccin Mocha"
-
-Hide
-Type 'cd "$KILN_DEMO_REPO" && clear && nvim --clean -u "$KILN_ROOT/dev/init.lua" main.lua'
+Output .tmp/demo/log.gif
+Source dev/demo-setup.tape
+Type 'demo +"Kiln log kind=replace"'
 Enter
-Sleep 1s
+Sleep 1.5s
 Show
 
 Sleep 1s
-Type ":Kiln log"
-Sleep 300ms
-Enter
-Sleep 1.5s
 
-# Show what "Limit the output with --top" changed.
+# Fold its fixup! commit into "Limit the output with --top"; the cursor stays
+# on it.
 Type "4j"
 Sleep 800ms
-Type ">"
-Sleep 1.5s
-Type "3j"
-Sleep 500ms
-Type ">"
-Sleep 2.5s
-Type "5G"
-Sleep 300ms
-Type "<"
-Sleep 1s
-
-# Fold its fixup! commit into it; the cursor stays on it.
 Type "rf"
 Sleep 2.5s
 
@@ -44,8 +20,4 @@ Sleep 2.5s
 Type "k"
 Sleep 800ms
 Type "rj"
-Sleep 2.5s
-
-# The git commands kiln ran.
-Type "go"
 Sleep 3s

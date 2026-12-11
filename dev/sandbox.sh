@@ -98,15 +98,16 @@ end
 EOF
 }
 
-readme_head='# tally
-
-Count how often each word appears in a file.
-
-    lua main.lua notes.txt
-'
+# The README has two typos that both main and feature/json fix, each with
+# more changes of its own, so that cherry-picking "Document the --json option"
+# conflicts twice in it, and each conflict is resolved by taking one side.
+# Its lines are short, so that they fit the three windows of the demo.
+write_readme() {
+  printf '# tally\n\n%s\n\n    lua main.lua FILE\n\n%s\n' "$1" "$2" > README.md
+}
 
 at 30
-printf '%s' "$readme_head" > README.md
+write_readme "Counts words in a fiel." "Prints wrods by count."
 write_tally "%a+" ""
 mv tally.lua count.lua
 # A file without a trailing newline.
@@ -191,7 +192,8 @@ git commit -q -m "Print the counts as JSON with --json"
 at 11
 git cherry-pick "$ignore_case" >/dev/null
 at 10
-printf '%s\nWith `--json`, the counts are printed as a JSON object.\n' "$readme_head" > README.md
+write_readme "Counts words in a file,
+as text or as JSON." "Prints words by count."
 git commit -q -am "Document the --json option"
 
 # A branch merged into main.
@@ -210,7 +212,9 @@ write_main_top ">="
 git commit -q -am "Limit the output with --top"
 
 at 3
-printf '%s\nWith `--top N`, only the N most frequent words are printed.\n' "$readme_head" > README.md
+write_readme "Counts words in a file." "Prints words by count,
+most frequent first;
+\`--top N\` stops at N."
 git commit -q -am "Document the --top option"
 
 at 1
