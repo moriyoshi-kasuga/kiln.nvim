@@ -564,6 +564,71 @@ return {
     end,
   },
   {
+    "the winbars of a conflict name ours and theirs, and go when it closes",
+    function()
+      ---The winbar of a side: its label, then the commit `rev` of `dir`.
+      local function bar(dir, label, rev, prefix)
+        local hash = vim.trim(h.sh(dir, "git rev-parse " .. rev))
+        local subject = vim.trim(h.sh(dir, "git log -1 --format=%s " .. rev))
+        return ("%%<%s %s%%#%s#%s%%* %s"):format(
+          label,
+          prefix or "",
+          require("kiln.ui").hash_group(hash),
+          hash:sub(1, 7),
+          subject
+        )
+      end
+      local function bars()
+        return vim.tbl_map(function(w)
+          return vim.api.nvim_get_option_value("winbar", { win = w, scope = "local" })
+        end, diff_wins())
+      end
+      -- A merge: ours is the branch, theirs the commit merged.
+      local dir = h.repo(CONFLICT)
+      open(dir, { view = "status" })
+      at("^U f$")
+      vim.cmd("normal dv")
+      wait_conflict_tab()
+      h.eq({ bar(dir, "ours", "HEAD", "main "), "%<f", bar(dir, "theirs", "other") }, bars())
+      -- Another buffer in one of the windows takes them off the others.
+      local wins = diff_wins()
+      vim.cmd("enew")
+      h.settle()
+      for _, w in ipairs(wins) do
+        h.eq("", vim.api.nvim_get_option_value("winbar", { win = w, scope = "local" }))
+      end
+      close_tab()
+      -- A rebase: ours is where it stands, theirs the commit it applies.
+      dir = h.repo(
+        "echo 1 > f && git add f && git commit -qm base && git switch -qc other"
+          .. " && echo 2 > f && git commit -qam mine && git switch -q main"
+          .. " && echo 3 > f && git commit -qam upstream && git switch -q other"
+          .. " && (git rebase -q main >/dev/null 2>&1 || true)"
+      )
+      open(dir, { view = "status" })
+      at("^U f$")
+      vim.cmd("normal dv")
+      wait_conflict_tab()
+      h.eq({ bar(dir, "ours", "HEAD"), "%<f", bar(dir, "theirs", "other") }, bars())
+      close_tab()
+      -- A revert: theirs is the file before the commit it reverts.
+      dir = h.repo(
+        "echo 1 > f && git add f && git commit -qm c1 && echo 2 > f && git commit -qam c2"
+          .. " && echo 3 > f && git commit -qam c3"
+          .. " && (git revert --no-edit HEAD~ >/dev/null 2>&1 || true)"
+      )
+      open(dir, { view = "status" })
+      at("^U f$")
+      vim.cmd("normal dv")
+      wait_conflict_tab()
+      h.eq(
+        { bar(dir, "ours", "HEAD", "main "), "%<f", bar(dir, "theirs", "HEAD~", "before ") },
+        bars()
+      )
+      close_tab()
+    end,
+  },
+  {
     ":Kiln diffsplit on a conflicted file shows its conflict, and blame refuses its sides",
     function()
       local dir = h.repo(CONFLICT)

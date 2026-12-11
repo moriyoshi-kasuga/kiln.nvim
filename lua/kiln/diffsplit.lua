@@ -374,9 +374,10 @@ local function unmap_keys(worktree)
 end
 
 ---Map the keys of the conflict in the buffer of the worktree, and remove them
----once one of `wins` no longer shows its buffer of `bufs`: it is closed, with
----its tab page or alone, or shows another buffer. Meanwhile, writing the file
----once its last conflict is resolved says how to mark it resolved.
+---and the winbars once one of `wins` no longer shows its buffer of `bufs`: it
+---is closed, with its tab page or alone, or shows another buffer. Meanwhile,
+---writing the file once its last conflict is resolved says how to mark it
+---resolved.
 ---@param wins integer[]
 ---@param bufs integer[] ours, the worktree and theirs
 ---@param path string
@@ -414,6 +415,12 @@ local function watch_conflict(wins, bufs, path)
       if not vim.api.nvim_win_is_valid(win) or vim.api.nvim_win_get_buf(win) ~= bufs[i] then
         done = true
         vim.api.nvim_del_augroup_by_id(group)
+        -- Off the windows left, which may show other buffers now.
+        for _, w in ipairs(wins) do
+          if vim.api.nvim_win_is_valid(w) then
+            vim.api.nvim_set_option_value("winbar", "", { win = w, scope = "local" })
+          end
+        end
         shown[worktree] = shown[worktree] - 1
         if shown[worktree] == 0 then
           shown[worktree] = nil
@@ -432,6 +439,58 @@ local function watch_conflict(wins, bufs, path)
   })
 end
 
+---@param text string
+---@return string
+local function escape(text)
+  return (text:gsub("%%", "%%%%"))
+end
+
+---What the sides of a conflict are, as 'winbar' text: ours is HEAD, with its
+---branch; theirs is the commit the operation in progress applies, or for a
+---revert the commit before the one it reverts. A side kiln cannot name, as
+---in a conflict of git stash pop, has its label alone.
+---Inside kiln.async.run.
+---@param repo kiln.Repo
+---@return string ours, string theirs
+local function side_bars(repo)
+  local function read(args)
+    local res = repo:git(args, { read = true })
+    return res.code == 0 and vim.trim(res.stdout) or nil
+  end
+  local ops = require("kiln.ops")
+  local op = ops.operation(repo.root, function(args)
+    return repo:git(args, { read = true })
+  end)
+  local theirs ---@type string?
+  local gitdir = op and read({ "rev-parse", "--absolute-git-dir" })
+  if op == "merge" and gitdir then
+    local ok, lines = pcall(vim.fn.readfile, vim.fs.joinpath(gitdir, "MERGE_HEAD"), "", 1)
+    theirs = ok and lines[1] or nil
+  elseif gitdir then
+    theirs = ops.progress(gitdir, op --[[@as string]]).commit
+  end
+  ---@param label string
+  ---@param rev? string
+  ---@param prefix? string said before the commit
+  local function bar(label, rev, prefix)
+    local out = rev and read({ "show", "-s", "--format=%H%x00%h%x00%s", rev, "--" })
+    local hash, short, subject = (out or ""):match("^(%x+)%z(%x+)%z(.*)$")
+    if not hash then
+      return "%<" .. label
+    end
+    return ("%%<%s %s%%#%s#%s%%* %s"):format(
+      label,
+      prefix or "",
+      ui.hash_group(hash),
+      short,
+      escape(subject)
+    )
+  end
+  local branch = read({ "symbolic-ref", "--short", "-q", "HEAD" })
+  local ours = bar("ours", "HEAD", branch and escape(branch) .. " " or nil)
+  return ours, bar("theirs", theirs, op == "revert" and "before " or nil)
+end
+
 ---Open the three sides of the conflicted file `path` in a new tab: ours, the
 ---file in the worktree, and theirs, the cursor in the worktree at line
 ---`lnum` when given, else at the first conflict. A side the conflict lacks, such as that of a side that
@@ -440,6 +499,8 @@ end
 ---@param path string
 ---@param lnum? integer
 local function show_conflict(repo, path, lnum)
+  -- Before the tab page opens, so that it opens with them.
+  local ours, theirs = side_bars(repo)
   local bufs, wins = show(repo, {
     { stage = 2, label = "ours", path = path },
     { worktree = true, path = path },
@@ -447,6 +508,10 @@ local function show_conflict(repo, path, lnum)
   }, 2, lnum)
   if not bufs or not wins then
     return
+  end
+  -- Every window has a winbar, so that their lines stay beside each other.
+  for i, bar in ipairs({ ours, "%<" .. escape(path), theirs }) do
+    vim.api.nvim_set_option_value("winbar", bar, { win = wins[i], scope = "local" })
   end
   if not lnum then
     local first = conflicts_in(bufs[2])[1]

@@ -738,19 +738,20 @@ delete the file, then press `s`. `rr` then continues.
 
 `dv` on an unmerged file, or |:Kiln-diffsplit| in it, shows the file in the
 worktree between the sides of the conflict in a new tab page, as fugitive's
-`:Gvdiffsplit!` does: ours on the left, theirs on the right, and the cursor
-in the middle, on the line of the conflict under the cursor, or else on the
-first conflict. The sides are read-only, and a side that deleted the file is
-empty. With three windows in diff mode, |do| does not know which side to
-take: in the file, `d2o` takes ours and `d3o` theirs, as in fugitive. Inside
-the markers, they take the whole conflict, which 'diffopt' "linematch" would
-split into pieces; outside, they are |:diffget| from that side. `]x` and `[x`
-move to the next and previous conflict, as in git-conflict.nvim, and take a
-count; |]c| and |[c| still move between the changes of the diff. The keys
-are mapped in the file only while the sides are shown
-(|kiln-config-conflict|). Writing the file once no conflict is left in it
-says so. Nothing is staged when the tab page closes: `s` marks the file
-resolved, as above.
+`:Gvdiffsplit!` does: ours on the left, theirs on the right, and the cursor in
+the middle, on the line of the conflict under the cursor, or else on the first
+conflict. The sides are read-only, and a side that deleted the file is empty.
+Their winbars name them: ours is HEAD, with its branch, and theirs the commit
+being merged or applied, or in a revert, the commit before the one reverted.
+With three windows in diff mode, |do| does not know which side to take: in the
+file, `d2o` takes ours and `d3o` theirs, as in fugitive. Inside the markers,
+they take the whole conflict, which 'diffopt' "linematch" would split into
+pieces; outside, they are |:diffget| from that side. `]x` and `[x` move to the
+next and previous conflict, as in git-conflict.nvim, and take a count; |]c|
+and |[c| still move between the changes of the diff. The keys are mapped in
+the file only while the sides are shown (|kiln-config-conflict|). Writing the
+file once no conflict is left in it says so. Nothing is staged when the tab
+page closes: `s` marks the file resolved, as above.
 
 kiln has no key to take one side for a whole file, as fugitive's `2X` and
 `3X` do; run git from the file, then press `s` on it: >vim
