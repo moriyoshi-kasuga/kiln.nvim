@@ -127,6 +127,30 @@ return {
     end,
   },
   {
+    "the file stays at the lines it showed, as the blame opens beside it",
+    function()
+      local dir = h.repo("seq 1 300 > f && git add f && git commit -qm 'Add f'")
+      fresh(dir)
+      vim.cmd.edit("f")
+      local file_win = vim.api.nvim_get_current_win()
+      vim.api.nvim_win_set_cursor(file_win, { 150, 0 })
+      vim.cmd("normal! zt")
+      vim.cmd("Kiln blame")
+      -- The cursor moves into the blame before git has blamed the file, and
+      -- a winbar comes above the file.
+      vim.api.nvim_exec_autocmds("CursorMoved", {})
+      h.wait(function()
+        return vim.bo.filetype == "kilnblame" and h.lines()[1]:find("^%x+ ") ~= nil
+      end, "the blame")
+      h.settle()
+      local blame_win = vim.api.nvim_get_current_win()
+      for _, win in ipairs({ file_win, blame_win }) do
+        local view = vim.api.nvim_win_call(win, vim.fn.winsaveview)
+        h.eq({ 150, 150 }, { view.lnum, view.topline })
+      end
+    end,
+  },
+  {
     "the winbars say what is blamed and the subject of the commit of the cursor line",
     function()
       local dir = h.repo(HISTORY)

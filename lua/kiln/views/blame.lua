@@ -183,10 +183,20 @@ local function get_winbar(win)
   return vim.api.nvim_get_option_value("winbar", { win = win, scope = "local" })
 end
 
+---Set the 'winbar' of `win` itself. A winbar that comes or goes changes the
+---height of the window, which Neovim follows by scrolling it: the lines it
+---shows are kept instead.
 ---@param win integer
 ---@param value string
 local function set_winbar(win, value)
+  local resized = (get_winbar(win) == "") ~= (value == "")
+  local view = resized and vim.api.nvim_win_call(win, vim.fn.winsaveview)
   vim.api.nvim_set_option_value("winbar", value, { win = win, scope = "local" })
+  if view then
+    vim.api.nvim_win_call(win, function()
+      vim.fn.winrestview(view)
+    end)
+  end
 end
 
 ---@param text string
@@ -367,6 +377,12 @@ end
 local function watch(s)
   local function sync_cursor(from, to)
     if not s.bound or not valid_win(to) then
+      return
+    end
+    -- Until its lines are drawn, the blame has one line, and the file would
+    -- follow its cursor to the top; drawing puts the blame at the file.
+    local v = view_of(s, vim.api.nvim_win_get_buf(s.blame_win))
+    if not (v and v.loaded) then
       return
     end
     local lnum = vim.api.nvim_win_get_cursor(from)[1]
