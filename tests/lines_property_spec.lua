@@ -43,7 +43,7 @@ local function run_case(op_name, seed, refused)
   h.sh(dir, "git add -A")
   p.write(path, p.text(work))
   local function index_text()
-    return h.sh(dir, "git cat-file blob " .. vim.fn.shellescape(":" .. name))
+    return h.sh(dir, "git cat-file blob " .. h.quote(":" .. name))
   end
   local before = { index = index_text(), worktree = p.read(path) }
 

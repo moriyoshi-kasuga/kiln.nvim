@@ -13,6 +13,14 @@ function M.eq(expected, actual, msg)
   end
 end
 
+---Quote `s` for the bash of M.sh. vim.fn.shellescape() quotes for 'shell'
+---instead, and fish's quoting doubles backslashes that bash keeps.
+---@param s string
+---@return string
+function M.quote(s)
+  return "'" .. (s:gsub("'", [['\'']])) .. "'"
+end
+
 ---Run a shell command in `dir`, failing loudly. git takes no optional locks:
 ---a `git status` that checks the state while kiln runs an operation would
 ---otherwise hold the index lock and make the operation fail.
@@ -63,7 +71,7 @@ end
 ---@return string dir
 function M.fixture()
   local remote = vim.fs.normalize(vim.fn.tempname())
-  M.sh(vim.fs.dirname(remote), "git init -q --bare -b main " .. vim.fn.shellescape(remote))
+  M.sh(vim.fs.dirname(remote), "git init -q --bare -b main " .. M.quote(remote))
   return M.repo(([[
 n=0
 c() { n=$((n + 1)); d="2024-01-0${n}T12:00:00Z"
@@ -85,7 +93,7 @@ printf 'no newline, changed' > tail.txt && git add tail.txt
 perl -pi -e 's/^3$/three/; s/^10$/ten/' lines.txt
 echo new > 'dir/ファイル name.txt'
 echo u > untracked.txt
-]]):format(vim.fn.shellescape(remote)))
+]]):format(M.quote(remote)))
 end
 
 ---Answer vim.fn.confirm() with `answer` (1 is the first choice) while `fn`

@@ -45,7 +45,7 @@ local HOSTILE = {
 ---@param dir string
 local function make_hostile(dir)
   for key, value in vim.spairs(HOSTILE) do
-    h.sh(dir, ("git config %s %s"):format(key, vim.fn.shellescape(value)))
+    h.sh(dir, ("git config %s %s"):format(key, h.quote(value)))
   end
 end
 
