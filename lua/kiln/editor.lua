@@ -12,6 +12,14 @@ local HELPER = vim.fs.joinpath(
   "kiln-editor.lua"
 )
 
+---Quote `s` for sh, which runs GIT_EDITOR. vim.fn.shellescape() quotes for
+---'shell' instead, and fish's quoting doubles backslashes that sh keeps.
+---@param s string
+---@return string
+local function sh_quote(s)
+  return "'" .. (s:gsub("'", [['\'']])) .. "'"
+end
+
 ---@class kiln.EditorSession
 ---@field attach fun(path: string): boolean called when git asks to edit `path`
 ---@field exit_code? integer waiting to be picked up by the helper
@@ -68,11 +76,11 @@ function M.env(id)
     server = vim.fn.serverstart()
   end
   local editor = table.concat({
-    vim.fn.shellescape(vim.v.progpath),
+    sh_quote(vim.v.progpath),
     "--headless",
     "--clean",
     "-l",
-    vim.fn.shellescape(HELPER),
+    sh_quote(HELPER),
   }, " ")
   -- sequence.editor would take the rebase todo list away from kiln.
   return {
