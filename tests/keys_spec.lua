@@ -519,8 +519,8 @@ return {
     function()
       local dir = h.repo(
         "seq 12 > f && git add f && git commit -qm base"
-          .. " && git switch -qc other && sed -i 's/^2$/b/; s/^11$/k/' f && git commit -qam other"
-          .. " && git switch -q main && sed -i 's/^2$/B/; s/^11$/K/' f && git commit -qam ours"
+          .. " && git switch -qc other && perl -pi -e 's/^2$/b/; s/^11$/k/' f && git commit -qam other"
+          .. " && git switch -q main && perl -pi -e 's/^2$/B/; s/^11$/K/' f && git commit -qam ours"
           .. " && (git merge -q other >/dev/null 2>&1 || true)"
       )
       open(dir, { view = "status" })
@@ -558,8 +558,8 @@ return {
     function()
       local dir = h.repo(
         "seq 300 > f && git add f && git commit -qm base"
-          .. " && git switch -qc other && sed -i 's/^25$/b/' f && git commit -qam other"
-          .. " && git switch -q main && sed -i 's/^25$/B/' f && git commit -qam ours"
+          .. " && git switch -qc other && perl -pi -e 's/^25$/b/' f && git commit -qam other"
+          .. " && git switch -q main && perl -pi -e 's/^25$/B/' f && git commit -qam ours"
           .. " && (git merge -q other >/dev/null 2>&1 || true)"
       )
       -- Line 25 is just below the window, where moving the cursor alone
