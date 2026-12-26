@@ -241,7 +241,10 @@ The bracket keys below take a count, as the motions of Vim do, and all but
 		the log of the file or branch under the cursor, or the
 		log starting at the commit under the cursor; elsewhere
 		the log of HEAD. The log of a file starts at HEAD, even
-		when the file is listed inside a commit.
+		when the file is listed inside a commit, unless HEAD does
+		not have that commit, as with one of another branch: it
+		starts at the commit then, and in the diff view at the
+		right side of the range.
 `gL`		Open the log of HEAD, whatever is under the cursor. In
 		the log view, it goes back to HEAD from the log of a
 		file, a commit or a branch.

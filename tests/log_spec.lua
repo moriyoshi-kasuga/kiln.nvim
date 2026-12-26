@@ -104,6 +104,59 @@ return {
     end,
   },
   {
+    "gl on a file of a commit HEAD does not have opens its log from that commit",
+    function()
+      local dir = h.repo(
+        "echo 1 > f && git add f && git commit -qm c1 && git switch -qc side"
+          .. " && echo 1 > side.txt && git add side.txt && git commit -qm s1"
+          .. " && echo 2 > side.txt && git commit -qam s2 && git switch -q main"
+          .. " && echo 2 > f && git commit -qam c2 && echo 3 > f && git stash -q"
+      )
+      vim.cmd.cd(dir)
+      vim.cmd("enew")
+      local function press(pat, keys)
+        local l = vim.fn.match(h.lines(), pat) + 1
+        assert(l > 0, pat .. " in\n" .. table.concat(h.lines(), "\n"))
+        vim.api.nvim_win_set_cursor(0, { l, 0 })
+        vim.cmd("normal " .. keys)
+        h.settle()
+      end
+      local function subjects()
+        return vim.tbl_map(function(c)
+          return c.subject
+        end, require("kiln.view").of_buf(vim.api.nvim_get_current_buf()).commits)
+      end
+      vim.cmd("Kiln log --all kind=replace")
+      h.settle()
+      press(" s2$", ">")
+      press("^  M side.txt$", "gl")
+      h.eq(
+        "Log: " .. vim.trim(h.sh(dir, "git rev-parse --short side")) .. " -- side.txt",
+        h.lines()[1]
+      )
+      h.eq({ "s2", "s1" }, subjects())
+      -- HEAD has the commit: the log goes on to HEAD.
+      vim.cmd("Kiln log --all kind=replace")
+      h.settle()
+      press(" c1$", ">")
+      press("^  A f$", "gl")
+      h.eq("Log: HEAD -- f", h.lines()[1])
+      h.eq({ "c2", "c1" }, subjects())
+      -- The file of a range is listed at its right side.
+      vim.cmd("Kiln diff HEAD...side kind=replace")
+      h.settle()
+      press("^A side.txt ", "gl")
+      h.eq("Log: side -- side.txt", h.lines()[1])
+      h.eq({ "s2", "s1" }, subjects())
+      -- The commits of a stash entry are no history.
+      vim.cmd("Kiln status kind=replace")
+      h.settle()
+      press("^stash@{0}", ">")
+      press("^  M f$", "gl")
+      h.eq("Log: HEAD -- f", h.lines()[1])
+    end,
+  },
+  {
     "a commit line shows its author and age at the right edge, outside the text",
     function()
       local dir = h.repo("git commit -q --allow-empty -m c1")

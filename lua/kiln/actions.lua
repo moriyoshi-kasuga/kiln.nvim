@@ -445,8 +445,9 @@ local function branch_at(ctx)
 end
 
 ---Open the log view of the same repository: of the file under the cursor,
----from the commit under the cursor, or of the branch under the cursor; else
----of HEAD.
+---from HEAD or, when HEAD does not have the commit the file is listed at, from
+---that commit; from the commit under the cursor, or of the branch under the
+---cursor; else of HEAD.
 ---@param ctx kiln.Ctx
 function M.log_view(ctx)
   local opts = {
@@ -463,6 +464,33 @@ function M.log_view(ctx)
     opts.paths = { n.path }
   elseif file then
     opts.paths = { file.path }
+    -- The revision the file is listed at. The commits of a stash entry are
+    -- no history of the file.
+    local rev ---@type string?
+    if n and n.commit then
+      rev = not n.commit.stash and n.commit.hash or nil
+    elseif n and n.diff and ctx._view.name == "diff" then
+      rev = (ctx._view --[[@as kiln.DiffView]]).range.right
+    end
+    if rev and rev ~= "HEAD" then
+      -- HEAD may not have the file, such as one of another branch: its log
+      -- starts at the revision then.
+      local win = vim.api.nvim_get_current_win()
+      require("kiln.async").run(function()
+        local res = ctx._view.repo:git(
+          { "merge-base", "--is-ancestor", rev, "HEAD" },
+          { read = true }
+        )
+        if res.code ~= 0 then
+          opts.revs = { rev }
+        end
+        if vim.api.nvim_win_is_valid(win) then
+          vim.api.nvim_set_current_win(win)
+        end
+        require("kiln").open(opts)
+      end)
+      return
+    end
   elseif n and n.commit and not n.commit.stash then
     opts.revs = { n.commit.hash }
   elseif b then
