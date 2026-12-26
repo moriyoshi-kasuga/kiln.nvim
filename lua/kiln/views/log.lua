@@ -52,6 +52,10 @@ local UNSUPPORTED = {
   "--left-right",
   "--source",
   "--show-signature",
+  "--log-size",
+  "--show-linear-break",
+  "--line-prefix",
+  "--encoding",
 }
 
 ---The first of `revs` that the log view cannot list, if any.

@@ -61,7 +61,16 @@ Blame.__index = Blame
 
 -- Options of git blame that change what it prints or which lines it blames,
 -- which kiln reads line by line.
-local UNSUPPORTED = { "-L", "--reverse", "--contents", "--incremental", "--porcelain", "-p" }
+local UNSUPPORTED = {
+  "-L",
+  "--reverse",
+  "--contents",
+  "--incremental",
+  "--porcelain",
+  "--no-porcelain",
+  "--no-line-porcelain",
+  "-p",
+}
 
 ---The first of `flags` that the blame view cannot take, if any.
 ---@param flags string[]

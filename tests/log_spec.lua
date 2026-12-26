@@ -401,7 +401,8 @@ return {
       local dir = h.repo("echo a > f && git add f && git commit -qm c1")
       vim.cmd.cd(dir)
       local opts = { "--oneline", "--format=%H", "--graph", "--reverse", "-p", "--skip=1" }
-      table.insert(opts, "--output=out")
+      vim.list_extend(opts, { "--output=out", "--log-size", "--show-linear-break" })
+      vim.list_extend(opts, { "--show-linear-break=x", "--line-prefix=x", "--encoding=UTF-16" })
       for _, opt in ipairs(opts) do
         local msgs, restore = h.capture_notify()
         vim.cmd("Kiln log " .. opt)
@@ -437,6 +438,54 @@ return {
         assert(h.lines()[l]:find("^%x+ %(tag: v1%) c1$"), h.lines()[l])
         vim.api.nvim_feedkeys('"ayc', "mx", false)
         h.eq(c1, vim.fn.getreg("a"), opt)
+      end
+    end,
+  },
+  {
+    "the commits listed with options of git log have the hashes git gives them",
+    function()
+      local dir = h.repo(
+        "printf 'a\\nb\\n' > f && git add f && git commit -qm c1 && git branch side"
+          .. " && echo c >> f && git commit -qam c2 && git switch -q side"
+          .. " && git commit -q --allow-empty -m s1 && git switch -q main"
+          .. " && git merge -q --no-ff -m merged side"
+      )
+      vim.cmd.cd(dir)
+      for _, opt in ipairs({
+        "--all",
+        "--author=t",
+        "--first-parent",
+        "--no-merges",
+        "--topo-order",
+        "--parents",
+        "--children",
+        "--boundary",
+        "--cherry-mark",
+        "--abbrev-commit",
+        "--no-color",
+        "--color=always",
+        "--notes",
+        "--date=raw",
+        "--relative-date",
+        "--summary",
+        "--cc",
+        "-L1,2:f",
+      }) do
+        vim.cmd("Kiln log " .. opt)
+        h.wait(function()
+          return h.lines()[1] == "Log: " .. opt
+        end, opt)
+        h.settle()
+        local want = vim.split(
+          vim.trim(
+            h.sh(dir, "git log -s --no-color --format=%H " .. opt .. " | grep -oE '[0-9a-f]{40}'")
+          ),
+          "\n"
+        )
+        local got = vim.tbl_map(function(c)
+          return c.hash
+        end, require("kiln.view").of_buf(vim.api.nvim_get_current_buf()).commits)
+        h.eq(want, got, opt)
       end
     end,
   },

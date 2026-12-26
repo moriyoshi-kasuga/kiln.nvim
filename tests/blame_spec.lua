@@ -499,13 +499,16 @@ return {
       local dir = h.repo(HISTORY)
       vim.cmd.cd(dir)
       vim.cmd.edit("g")
-      local msgs, restore = h.capture_notify()
-      vim.cmd("Kiln blame -L1,2")
-      restore()
-      h.eq(
-        { "kiln: the blame view does not take -L1,2, which changes what git blame prints" },
-        msgs
-      )
+      for _, opt in ipairs({ "-L1,2", "--no-porcelain", "--no-line-porcelain" }) do
+        local msgs, restore = h.capture_notify()
+        vim.cmd("Kiln blame " .. opt)
+        restore()
+        h.eq({
+          ("kiln: the blame view does not take %s, which changes what git blame prints"):format(
+            opt
+          ),
+        }, msgs)
+      end
       h.eq(1, #vim.api.nvim_tabpage_list_wins(0))
     end,
   },
