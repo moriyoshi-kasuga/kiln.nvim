@@ -277,4 +277,84 @@ return {
       h.eq(last - vim.api.nvim_win_get_height(0) + 1, vim.fn.line("w0"))
     end,
   },
+  {
+    "the jumps in a view stay on their lines when it is drawn again",
+    function()
+      local dir = h.repo(
+        "for f in a b c d e f; do echo 1 > $f; done && git add . && git commit -qm init"
+          .. " && for f in a b c d e f; do echo 2 > $f; done"
+      )
+      vim.cmd("enew")
+      open_status(dir)
+      h.settle()
+      local function at(line)
+        local l = vim.fn.index(h.lines(), line) + 1
+        assert(l > 0, line)
+        return l
+      end
+      -- The lines the jumps in the view are on, from the oldest one.
+      local function jumps()
+        local lines = {}
+        for _, j in ipairs(vim.fn.getjumplist()[1]) do
+          if j.bufnr == vim.api.nvim_get_current_buf() then
+            table.insert(lines, h.lines()[j.lnum] or "")
+          end
+        end
+        return lines
+      end
+      local function jump_from(...)
+        vim.cmd("clearjumps")
+        for _, line in ipairs({ ... }) do
+          vim.api.nvim_win_set_cursor(0, { at(line), 0 })
+          vim.cmd("normal! m'")
+        end
+      end
+
+      jump_from("M c", "M e")
+      vim.api.nvim_win_set_cursor(0, { at("M a"), 0 })
+      vim.cmd("normal s")
+      h.settle()
+      h.eq("a", vim.trim(h.sh(dir, "git diff --cached --name-only")))
+      h.eq({ "M c", "M e" }, jumps(), "stage")
+
+      vim.api.nvim_win_set_cursor(0, { at("M b"), 0 })
+      vim.cmd("normal >")
+      h.settle()
+      assert(vim.list_contains(h.lines(), "  +2"), "expanded")
+      h.eq({ "M c", "M e" }, jumps(), "expand")
+      vim.cmd("normal <")
+      h.settle()
+      h.eq({ "M c", "M e" }, jumps(), "collapse")
+
+      jump_from("Unstaged (5)", "M c", "M e")
+      vim.api.nvim_win_set_cursor(0, { 1, 0 })
+      -- A line with a jump goes away, and the count of the heading changes.
+      h.sh(dir, "git checkout -q -- c")
+      vim.cmd("doautocmd FocusGained")
+      h.wait(function()
+        return not vim.list_contains(h.lines(), "M c")
+      end, "c left the view")
+      h.settle()
+      assert(vim.list_contains(jumps(), "Unstaged (4)"), "the jump to the heading is kept")
+      assert(vim.list_contains(jumps(), "M e"), "the jump to e is kept")
+      vim.api.nvim_win_set_cursor(0, { 1, 0 })
+      vim.cmd([[execute "normal! 9\<C-o>"]])
+
+      require("kiln").open({ view = "log", kind = "replace" })
+      h.settle()
+      local init = h.lines()[vim.fn.search(" init$", "w")]
+      jump_from(init)
+      vim.api.nvim_win_set_cursor(0, { 1, 0 })
+      h.eq({ init }, jumps())
+      -- The commit loses the name of the branch, and stays the same line.
+      h.sh(dir, "git commit -qm second")
+      vim.cmd("doautocmd FocusGained")
+      h.wait(function()
+        return vim.fn.match(h.lines(), " second$") >= 0
+      end, "commit listed")
+      h.settle()
+      local hash = vim.trim(h.sh(dir, "git rev-parse --short HEAD~"))
+      h.eq({ hash .. " init" }, jumps(), "commit")
+    end,
+  },
 }

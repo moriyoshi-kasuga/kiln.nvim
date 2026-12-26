@@ -250,6 +250,49 @@ function View:jump(pred, dir, from, count)
   return true
 end
 
+---What each line is matched by between two drawings: its node, or its text
+---when it has none.
+---@param texts string[]
+---@param nodes table<integer, kiln.Node>
+---@return string
+local function line_keys(texts, nodes)
+  local keys = {}
+  for i, text in ipairs(texts) do
+    local n = nodes[i]
+    -- A path in an id may hold a newline.
+    keys[i] = n and "n" .. n.id:gsub("\n", " ") or "t" .. text
+  end
+  return table.concat(keys, "\n") .. "\n"
+end
+
+---Make `texts` the lines of `buf`, writing only what differs. Replacing a
+---line takes the jumps and marks on it away from it, so the lines that stay
+---are left in place, for CTRL-O to find them.
+---@param buf integer
+---@param old_nodes table<integer, kiln.Node>
+---@param texts string[]
+---@param nodes table<integer, kiln.Node>
+local function update_lines(buf, old_nodes, texts, nodes)
+  local old = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  local hunks =
+    vim.text.diff(line_keys(old, old_nodes), line_keys(texts, nodes), { result_type = "indices" }) --[[@as integer[][] ]]
+  -- From the bottom, so that the line numbers of the hunks above stay right.
+  for i = #hunks, 1, -1 do
+    local old_start, old_count, new_start, new_count = unpack(hunks[i])
+    -- A hunk that removes nothing goes below the line it names.
+    local first = old_count > 0 and old_start - 1 or old_start
+    local new = vim.list_slice(texts, new_start, new_start + new_count - 1)
+    vim.api.nvim_buf_set_lines(buf, first, first + old_count, false, new)
+  end
+  -- A line that stayed may read differently, such as a heading with a count or
+  -- a commit a branch left. Setting its text keeps the jumps on it.
+  for i, text in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+    if texts[i] and text ~= texts[i] then
+      vim.api.nvim_buf_set_text(buf, i - 1, 0, i - 1, #text, { texts[i] })
+    end
+  end
+end
+
 ---Replace the buffer contents with `lines`.
 ---@param lines kiln.Line[]
 ---@param cursor? fun(view: kiln.View): integer? picks the line to put the cursor on
@@ -286,7 +329,7 @@ function View:render(lines, cursor)
   end
 
   vim.bo[self.buf].modifiable = true
-  vim.api.nvim_buf_set_lines(self.buf, 0, -1, false, texts)
+  update_lines(self.buf, old_nodes, texts, nodes)
   vim.bo[self.buf].modifiable = false
   vim.bo[self.buf].modified = false
   vim.api.nvim_buf_clear_namespace(self.buf, ns, 0, -1)
