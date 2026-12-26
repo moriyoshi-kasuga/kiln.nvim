@@ -16,7 +16,7 @@ local ui = require("kiln.ui")
 ---@field merge_base boolean three dots: compare with the merge base
 
 ---@class kiln.DiffView: kiln.CommitOwner
----@field range? kiln.DiffRange
+---@field range kiln.DiffRange
 ---@field commits_list kiln.Commit[]
 ---@field overflow boolean
 ---@field files kiln.FileDiff[]
@@ -57,10 +57,19 @@ local function range_text(r)
   return r.left .. (r.merge_base and "..." or "..") .. r.right
 end
 
+---What tells the diff view of `range` from the others of the repository.
+---@param range kiln.DiffRange
+---@return string
+function M.args_text(range)
+  return View.args_text({ range_text(range) })
+end
+
 ---@param repo kiln.Repo
+---@param range kiln.DiffRange
 ---@return kiln.DiffView
-function M.new(repo)
-  local self = View.new(Diff, "diff", repo) --[[@as kiln.DiffView]]
+function M.new(repo, range)
+  local self = View.new(Diff, "diff", repo, M.args_text(range)) --[[@as kiln.DiffView]]
+  self.range = range
   self.commits_list = {}
   self.overflow = false
   self.files = {}
@@ -71,27 +80,12 @@ function M.new(repo)
   return self
 end
 
----@param range kiln.DiffRange
-function Diff:set_range(range)
-  if not vim.deep_equal(range, self.range) then
-    self.range = range
-    self.expanded = {}
-    self.folded = {}
-    self.base = nil
-    self.loaded = false
-    self.files = {}
-    self.commits_list = {}
-  end
-end
-
 function Diff:refresh()
   local r = self.range
-  if not r then
-    return
-  end
   self.generation = self.generation + 1
   local gen = self.generation
   async.run(function()
+    commits.load_carried(self)
     local text = range_text(r)
     local left = r.left
     local function verify(rev)
@@ -191,9 +185,6 @@ function Diff:build_lines()
     table.insert(lines, vim.tbl_extend("force", { chunks = chunks, node = node }, extra or {}))
   end
   local r = self.range
-  if not r then
-    return lines
-  end
   local head = { { "Diff: ", "KilnHeaderLabel" }, { range_text(r), "KilnRefLocal" } }
   if self.base then
     vim.list_extend(
@@ -418,7 +409,7 @@ function Diff:parts(ctx)
   local r = self.range
   local picks =
     require("kiln.picks").collect_diffs(self.nodes, ctx.range[1], ctx.range[2], ctx.mode)
-  if not r or #picks == 0 then
+  if #picks == 0 then
     return nil
   end
   local from = r.merge_base and self.base and self.base.hash or self.left or r.left
@@ -480,7 +471,7 @@ function Diff:open(ctx)
   end
   local d = n and n.diff
   local r = self.range
-  if not d or not r then
+  if not d then
     return
   end
   if d.deleted then

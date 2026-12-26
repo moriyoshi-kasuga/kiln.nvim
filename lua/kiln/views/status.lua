@@ -760,6 +760,7 @@ end
 ---@param cursor? fun(view: kiln.View): integer?
 ---@param gen? integer skip rendering if a newer refresh was requested meanwhile
 function Status:reload(cursor, gen)
+  commits.load_carried(self)
   local ok, state = pcall(self.fetch, self)
   if not ok then
     ui.notify(tostring(state), vim.log.levels.ERROR)

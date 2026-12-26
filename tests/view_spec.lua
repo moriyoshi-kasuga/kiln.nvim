@@ -357,4 +357,196 @@ return {
       h.eq({ hash .. " init" }, jumps(), "commit")
     end,
   },
+  {
+    "CTRL-O goes back through logs, diffs and files as they were",
+    function()
+      local dir = h.repo(
+        "seq 1 5 > f && echo g > g && git add . && git commit -qm c1 && git tag v1"
+          .. " && echo 6 >> f && git commit -qam c2 && echo g2 > g && git commit -qam c3"
+      )
+      vim.cmd.cd(dir)
+      vim.cmd("enew")
+      vim.cmd("clearjumps")
+      local function open(cmd)
+        vim.cmd(cmd)
+        h.settle()
+      end
+      local function at(pat)
+        local l = vim.fn.match(h.lines(), pat) + 1
+        assert(l > 0, pat .. " in\n" .. table.concat(h.lines(), "\n"))
+        vim.api.nvim_win_set_cursor(0, { l, 0 })
+      end
+      local function press(keys)
+        vim.cmd(('execute "normal %s"'):format(keys))
+        h.settle()
+      end
+      local function state()
+        return { h.lines(), vim.api.nvim_get_current_line(), vim.api.nvim_buf_get_name(0) }
+      end
+      local win = vim.api.nvim_get_current_win()
+
+      open("Kiln log kind=replace")
+      at(" c2$")
+      press(">")
+      at("^  M f$")
+      press(">")
+      at("^    +6$")
+      local log = state()
+      open("Kiln log -- f")
+      h.eq("Log: HEAD -- f", h.lines()[1])
+      at(" c1$")
+      local file_log = state()
+      open("Kiln diff v1..HEAD kind=replace")
+      at("^M f ")
+      press(">")
+      at(" c2$")
+      local range = state()
+      -- The commit of the range, in the diff view.
+      press("\\<CR>")
+      assert(h.lines()[1]:find("^Diff: %x+%^%.%.%x+$"), h.lines()[1])
+      at("^M f ")
+      local commit = state()
+      h.eq(win, vim.api.nvim_get_current_win())
+      h.eq(1, #vim.api.nvim_tabpage_list_wins(0))
+      for i, want in ipairs({ range, file_log, log }) do
+        press("\\<C-o>")
+        h.eq(want, state(), "back " .. i)
+      end
+      -- With a count, since :normal drops the white space it starts with.
+      for i, want in ipairs({ file_log, range, commit }) do
+        press("1\\<C-i>")
+        h.eq(want, state(), "forward " .. i)
+      end
+      -- The repository changes while the others are hidden: they show the new
+      -- commit, and the cursor is still on its line.
+      h.sh(dir, "echo 7 >> f && git commit -qam c4")
+      vim.cmd("doautocmd FocusGained")
+      h.settle()
+      for i, want in ipairs({ range, file_log, log }) do
+        press("\\<C-o>")
+        h.wait(function()
+          return vim.fn.match(h.lines(), " c4$") >= 0
+        end, "refreshed " .. i)
+        h.settle()
+        h.eq({ want[2], want[3] }, { select(2, unpack(state())) }, "back after a commit " .. i)
+      end
+      assert(vim.list_contains(h.lines(), "    +6"), "still expanded")
+    end,
+  },
+  {
+    "a hidden log keeps what is expanded and the cursor through a rewrite",
+    function()
+      local dir = h.repo(
+        "echo 1 > f && git add . && git commit -qm c1 && echo 2 > f && git commit -qam c2"
+          .. " && echo 3 > f && git commit -qam c3"
+      )
+      vim.cmd.cd(dir)
+      vim.cmd("enew")
+      vim.cmd("Kiln log kind=replace")
+      h.settle()
+      for _, pat in ipairs({ " c2$", "^  M f$" }) do
+        vim.api.nvim_win_set_cursor(0, { vim.fn.match(h.lines(), pat) + 1, 0 })
+        vim.cmd("normal >")
+        h.settle()
+      end
+      vim.api.nvim_win_set_cursor(0, { vim.fn.match(h.lines(), "^    +2$") + 1, 0 })
+      local lines, lnum = h.lines(), vim.fn.line(".")
+      vim.cmd("Kiln log -- f")
+      h.settle()
+      -- The hashes change twice before the log is shown again.
+      local repo = require("kiln.repo").get(dir)
+      for i = 1, 2 do
+        local old = vim.trim(h.sh(dir, "git rev-parse HEAD~"))
+        h.sh(
+          dir,
+          ("git reset -q --hard HEAD~ && GIT_COMMITTER_DATE='2030-01-0%dT00:00:00Z'"):format(i)
+            .. " git commit -q --amend --no-edit && echo 3 > f && git commit -qam c3"
+        )
+        repo:carry({ [old] = vim.trim(h.sh(dir, "git rev-parse HEAD~")) })
+        repo:refresh_views()
+        h.settle()
+      end
+      vim.cmd([[execute "normal \<C-o>"]])
+      h.settle()
+      h.eq("Log: HEAD", h.lines()[1])
+      h.eq("    +2", vim.api.nvim_get_current_line())
+      -- The committer date shows now that it differs from that of the author.
+      h.eq(lnum + 1, vim.fn.line("."))
+      h.eq(#lines + 1, #h.lines())
+    end,
+  },
+  {
+    "a log or diff with other arguments opens in the window that shows one",
+    function()
+      local dir =
+        h.repo("echo a > f && git add . && git commit -qm c1 && echo b > f && git commit -qam c2")
+      vim.cmd.cd(dir)
+      vim.cmd("silent! only | enew")
+      local base = vim.api.nvim_get_current_win()
+      -- None is shown: `kind` applies.
+      vim.cmd("Kiln log kind=split")
+      h.settle()
+      local win = vim.api.nvim_get_current_win()
+      assert(win ~= base)
+      h.eq(2, #vim.api.nvim_tabpage_list_wins(0))
+      local buf = vim.api.nvim_get_current_buf()
+      -- Another log: in its window, whatever `kind` says, from any window.
+      vim.api.nvim_set_current_win(base)
+      vim.cmd("Kiln log kind=vsplit -- f")
+      h.settle()
+      h.eq(win, vim.api.nvim_get_current_win())
+      h.eq(2, #vim.api.nvim_tabpage_list_wins(0))
+      h.eq("Log: HEAD -- f", h.lines()[1])
+      -- The same arguments: the same buffer, and its window when it is shown.
+      vim.cmd("Kiln log kind=vsplit")
+      h.settle()
+      h.eq({ win, buf }, { vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf() })
+      vim.api.nvim_set_current_win(base)
+      vim.cmd("Kiln log kind=vsplit")
+      h.settle()
+      h.eq({ win, buf }, { vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf() })
+      -- A diff is no log, and opens a window of its own.
+      vim.cmd("Kiln diff HEAD~..HEAD kind=split")
+      h.settle()
+      h.eq(3, #vim.api.nvim_tabpage_list_wins(0))
+      vim.cmd("only")
+    end,
+  },
+  {
+    "logs of paths that read alike are different logs",
+    function()
+      local view = require("kiln.view")
+      local seen = {}
+      for _, words in ipairs({
+        { "a b" },
+        { "a", "b" },
+        { '"a b"' },
+        { "a\nb" },
+        { "a\\nb" },
+        { "" },
+        {},
+      }) do
+        local text = view.args_text(words)
+        assert(not seen[text], text)
+        seen[text] = true
+      end
+      local dir = h.repo("echo a > f && git add . && git commit -qm c1")
+      vim.cmd.cd(dir)
+      vim.cmd("enew")
+      -- Longer than the name of a buffer can be, and different at the end.
+      local bufs = {}
+      for _, last in ipairs({ "f", "g" }) do
+        local paths = {}
+        for i = 1, 600 do
+          table.insert(paths, "some/long/path" .. i)
+        end
+        table.insert(paths, last)
+        require("kiln").open({ view = "log", kind = "replace", paths = paths })
+        h.settle()
+        table.insert(bufs, vim.api.nvim_get_current_buf())
+        h.eq(last == "f", vim.fn.match(h.lines(), " c1$") >= 0, last)
+      end
+      assert(bufs[1] ~= bufs[2])
+    end,
+  },
 }

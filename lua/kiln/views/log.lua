@@ -71,11 +71,25 @@ function M.unsupported(revs)
   end
 end
 
+---What tells the log of `args` from the other logs of the repository: nothing
+---for the log of HEAD.
+---@param args kiln.LogArgs
+---@return string
+function M.args_text(args)
+  local words = vim.list_extend({}, args.revs)
+  if #args.paths > 0 then
+    table.insert(words, "--")
+    vim.list_extend(words, args.paths)
+  end
+  return View.args_text(words)
+end
+
 ---@param repo kiln.Repo
+---@param args kiln.LogArgs
 ---@return kiln.LogView
-function M.new(repo)
-  local self = View.new(Log, "log", repo) --[[@as kiln.LogView]]
-  self.args = { revs = {}, paths = {} }
+function M.new(repo, args)
+  local self = View.new(Log, "log", repo, M.args_text(args)) --[[@as kiln.LogView]]
+  self.args = args
   self:reset()
   vim.api.nvim_create_autocmd("CursorMoved", {
     buffer = self.buf,
@@ -86,21 +100,6 @@ function M.new(repo)
     end,
   })
   return self
-end
-
----Switch to listing `args`. What was expanded is forgotten when they change.
----@param args? kiln.LogArgs
-function Log:set_args(args)
-  args = args or {}
-  local new = { revs = args.revs or {}, paths = args.paths or {} }
-  if not vim.deep_equal(new, self.args) then
-    self.args = new
-    self.search = nil
-    self.label = nil
-    self.expanded = {}
-    self.commits = {}
-    self.generation = self.generation + 1
-  end
 end
 
 ---List only the commits whose message matches `pattern` (a regular
@@ -129,6 +128,7 @@ function Log:refresh()
   -- Reload as many commits as are loaded now so the position is kept.
   local count = math.max(config.options.log.page_size, #self.commits)
   async.run(function()
+    commits.load_carried(self)
     local page = self:fetch_page(0, count)
     local label = self:fetch_label()
     if gen ~= self.generation or not self:valid() then

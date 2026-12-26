@@ -5,7 +5,7 @@ local git = require("kiln.git")
 
 ---@class kiln.Repo
 ---@field root string
----@field views table<string, any> status / log views
+---@field views table<string, any> the views by kiln.View.key_of
 ---@field queue (fun())[]
 ---@field running boolean
 ---@field busy integer rebases running without showing their todo list; views
@@ -165,7 +165,8 @@ function Repo:rewrites_file()
 end
 
 ---Keep what the views show expanded of the commits `map` replaced (old hash
----to new hash) on the commits that replace them.
+---to new hash) on the commits that replace them. A view that is not shown
+---loads what that needs once it is shown again.
 ---@param map table<string, string>
 function Repo:carry(map)
   for _, view in pairs(self.views) do

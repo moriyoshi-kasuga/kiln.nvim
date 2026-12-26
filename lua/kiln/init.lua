@@ -194,24 +194,30 @@ function M.open(opts)
       here = true
     end
   end
-  local v = repo.views[view]
-  if not v or not v:valid() then
-    v = require("kiln.views." .. view).new(repo)
-    repo.views[view] = v
-  end
+  -- The log and the diff view have a buffer for each set of arguments, so
+  -- that CTRL-O goes back to the one before. Hidden ones are not deleted,
+  -- which would break the way back.
+  local mod = require("kiln.views." .. view)
+  local args ---@type table?
   if view == "diff" then
-    v:set_range(require("kiln.views.diff").parse_range(opts.range))
-    if opts.focus then
-      v:focus(opts.focus.path, opts.focus.lnum)
-    end
-  end
-  if view == "log" then
+    args = mod.parse_range(opts.range)
+  elseif view == "log" then
+    -- Absolute paths are made relative to the root, where git runs.
     local paths = {}
     for _, p in ipairs(opts.paths or {}) do
-      -- Absolute paths are made relative to the root, where git runs.
       table.insert(paths, relative(root, p))
     end
-    v:set_args({ revs = opts.revs, paths = paths })
+    args = { revs = vim.list_extend({}, opts.revs or {}), paths = paths }
+  end
+  local key =
+    require("kiln.view").key_of(view --[[@as kiln.ViewName]], args and mod.args_text(args))
+  local v = repo.views[key]
+  if not v or not v:valid() then
+    v = mod.new(repo, args)
+    repo.views[key] = v
+  end
+  if view == "diff" and opts.focus then
+    v:focus(opts.focus.path, opts.focus.lnum)
   end
   v:show(opts.kind, here)
   require("kiln.watch").ensure(repo)

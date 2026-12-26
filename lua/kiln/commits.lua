@@ -12,6 +12,7 @@ local ui = require("kiln.ui")
 ---@class kiln.CommitOwner: kiln.View
 ---@field details table<string, kiln.CommitDetail>
 ---@field diffs table<string, kiln.FileDiff|false> keyed by "hash:path"
+---@field carried? table<string, true> commits M.carry() moved what is expanded to, not loaded yet
 
 ---@class kiln.CommitItem
 ---@field kind "commit"|"commit_file"
@@ -265,56 +266,70 @@ local function load_diff(owner, c, f)
   owner.diffs[c.hash .. ":" .. f.path] = parse.diff(res.stdout)[1] or false
 end
 
----Keep what was expanded of the commits a rewrite replaced on the commits
----that replace them, `map` giving the new hash of an old one, and load what
----they show. A commit that cannot be loaded is shown closed.
+---Load what is expanded of the commits M.carry() moved it to. A commit that
+---cannot be loaded is shown closed. Inside kiln.async.run.
 ---@param owner kiln.CommitOwner
----@param map table<string, string>
-function M.carry(owner, map)
-  local moved = {} ---@type table<string, string[]> new hash to the paths of its open files
+function M.load_carried(owner)
+  local carried = owner.carried
+  if not carried then
+    return
+  end
+  owner.carried = nil
   for key in pairs(vim.deepcopy(owner.expanded)) do
     local hash = key:match("^c:(%x+)$")
     local fhash, path = key:match("^cf:(%x+):(.*)$")
-    local new = map[hash or fhash or ""]
+    hash = hash or fhash
+    if hash and carried[hash] then
+      local c = { hash = hash }
+      local d = owner.details[hash]
+      if not d and load_detail(owner, c, true) then
+        d = owner.details[hash]
+      end
+      local f = path
+        and d
+        and vim.iter(d.files):find(function(f)
+          return f.path == path
+        end)
+      if not d or (path and not f) then
+        owner.expanded[key] = nil
+      elseif f and owner.diffs[hash .. ":" .. path] == nil then
+        load_diff(owner, c, f)
+      end
+    end
+  end
+end
+
+---Keep what was expanded of the commits a rewrite replaced on the commits
+---that replace them, `map` giving the new hash of an old one, and the cursor
+---and the jumps on them on their lines.
+---@param owner kiln.CommitOwner
+---@param map table<string, string>
+function M.carry(owner, map)
+  for key in pairs(vim.deepcopy(owner.expanded)) do
+    local prefix, hash, rest = key:match("^(cf?:)(%x+)(.*)$")
+    local new = map[hash or ""]
     if new then
       owner.expanded[key] = nil
-      moved[new] = moved[new] or {}
-      if hash then
-        owner.expanded[commit_id(new)] = true
-      else
-        owner.expanded[file_id(new, path)] = true
-        table.insert(moved[new], path)
-      end
+      owner.expanded[prefix .. new .. rest] = true
+      owner.carried = owner.carried or {}
+      owner.carried[new] = true
     end
   end
-  if next(moved) == nil then
-    return
+  for _, n in pairs(owner.nodes) do
+    local prefix, hash, rest = n.id:match("^(cf?:)(%x+)(.*)$")
+    local new = map[hash or ""]
+    if new then
+      n.id = prefix .. new .. rest
+    end
   end
-  async.run(function()
-    for new, paths in pairs(moved) do
-      local d = owner.details[new]
-      if not d and load_detail(owner, { hash = new }, true) then
-        d = owner.details[new]
+  if owner.carried and #vim.fn.win_findbuf(owner.buf) > 0 then
+    async.run(function()
+      M.load_carried(owner)
+      if owner:valid() then
+        owner:render(owner:build_lines())
       end
-      if not d then
-        owner.expanded[commit_id(new)] = nil
-      end
-      for _, path in ipairs(paths) do
-        local f = d
-          and vim.iter(d.files):find(function(f)
-            return f.path == path
-          end)
-        if not f then
-          owner.expanded[file_id(new, path)] = nil
-        elseif owner.diffs[new .. ":" .. path] == nil then
-          load_diff(owner, { hash = new }, f)
-        end
-      end
-    end
-    if owner:valid() then
-      owner:render(owner:build_lines())
-    end
-  end)
+    end)
+  end
 end
 
 ---@param owner kiln.CommitOwner

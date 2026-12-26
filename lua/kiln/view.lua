@@ -40,6 +40,8 @@ local ns = vim.api.nvim_create_namespace("kiln.view")
 
 ---@class kiln.View
 ---@field name kiln.ViewName
+---@field key string the key of the view in `repo.views`: a log or diff view has one for
+---  each set of arguments
 ---@field repo kiln.Repo
 ---@field buf integer
 ---@field nodes table<integer, kiln.Node> line number to node
@@ -59,14 +61,41 @@ View.__index = View
 ---@type table<integer, kiln.View>
 local by_buf = {}
 
+---The key of a view in `repo.views`.
+---@param name kiln.ViewName
+---@param args? string what the view lists; nothing for the default
+---@return string
+function View.key_of(name, args)
+  if args and args ~= "" then
+    return name .. ":" .. args
+  end
+  return name
+end
+
+---`words` as one text, from which no other words give the same.
+---@param words string[]
+---@return string
+function View.args_text(words)
+  local out = {}
+  for _, w in ipairs(words) do
+    if not w:find('^[^%s"\\]+$') then
+      w = ('"%s"'):format((w:gsub('[\\"]', "\\%0"):gsub("\n", "\\n")))
+    end
+    table.insert(out, w)
+  end
+  return table.concat(out, " ")
+end
+
 ---@param cls table subclass with build_lines() and items(l1, l2)
 ---@param name kiln.ViewName
 ---@param repo kiln.Repo
----@param bufname? string name of the buffer, for a view that is not one per repository
+---@param args? string what the view lists, for one of several views of the repository
+---@param bufname? string name of the buffer, for a view that is not found by its name
 ---@return kiln.View
-function View.new(cls, name, repo, bufname)
+function View.new(cls, name, repo, args, bufname)
   local self = setmetatable({
     name = name,
+    key = View.key_of(name, args),
     repo = repo,
     nodes = {},
     expanded = {},
@@ -84,7 +113,12 @@ function View.new(cls, name, repo, bufname)
   else
     -- A new view is made only when the one of the repository is gone, so a
     -- buffer with its name is a leftover.
-    ui.take_name(buf, ("kiln://%s/%s"):format(name, repo.root))
+    local full = ("kiln://%s/%s"):format(name, repo.root)
+    if args and args ~= "" then
+      -- Neovim cuts a name off at the length of a path.
+      full = full .. "//" .. (#args <= 1000 and args or vim.fn.sha256(args))
+    end
+    ui.take_name(buf, full)
   end
   require("kiln.repo").mark(buf, repo.root)
   vim.bo[buf].filetype = "kiln" .. name
@@ -118,8 +152,8 @@ function View.new(cls, name, repo, bufname)
     once = true,
     callback = function()
       by_buf[buf] = nil
-      if repo.views[name] == self then
-        repo.views[name] = nil
+      if repo.views[self.key] == self then
+        repo.views[self.key] = nil
       end
       vim.schedule(function()
         require("kiln.watch").release(repo)
@@ -155,7 +189,23 @@ function View.of_buf(buf)
   return by_buf[buf]
 end
 
----Show the view, reusing a window that already displays it.
+---The window to switch to this view in: one that shows the same kind of view
+---with other arguments, the current one first, then one of this tab page.
+---@return integer?
+function View:sibling_win()
+  local wins = { vim.api.nvim_get_current_win() }
+  vim.list_extend(wins, vim.api.nvim_tabpage_list_wins(0))
+  vim.list_extend(wins, vim.api.nvim_list_wins())
+  for _, win in ipairs(wins) do
+    local view = by_buf[vim.api.nvim_win_get_buf(win)]
+    if view and view.name == self.name and view.repo == self.repo and not vim.wo[win].winfixbuf then
+      return win
+    end
+  end
+end
+
+---Show the view, reusing a window that already displays it, or displays the
+---same kind of view with other arguments.
 ---@param kind? kiln.Kind
 ---@param here? boolean show it in the current window even when another one displays it
 function View:show(kind, here)
@@ -165,6 +215,12 @@ function View:show(kind, here)
     end
   elseif ui.focus_buf(self.buf) then
     return
+  else
+    local win = self:sibling_win()
+    if win then
+      vim.api.nvim_set_current_win(win)
+      kind = "replace"
+    end
   end
   -- The blame view opens beside its file, never through here with no kind.
   kind = kind or config.kind_for(self.name --[[@as "status"|"log"|"branch"|"diff"]])

@@ -1363,7 +1363,7 @@ function M.diff_split(ctx)
     right = { rev = c.hash, label = name, path = file.path }
   elseif n and n.diff and view.name == "diff" then
     local dv = view --[[@as kiln.DiffView]]
-    local r = assert(dv.range)
+    local r = dv.range
     local from = r.merge_base and dv.base and dv.base.hash or dv.left or r.left
     local label = r.merge_base and dv.base and dv.base.short or r.left
     left = { rev = from, label = label, path = n.diff.old_path or n.diff.path }
@@ -1452,7 +1452,7 @@ function M.blame(ctx)
     end
   elseif n and n.diff and view.name == "diff" then
     local dv = view --[[@as kiln.DiffView]]
-    local r = assert(dv.range)
+    local r = dv.range
     local d = n.diff --[[@as kiln.FileDiff]]
     if removed or d.deleted then
       local from = r.merge_base and dv.base and dv.base.hash or dv.left or r.left

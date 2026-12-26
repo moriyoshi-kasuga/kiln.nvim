@@ -410,7 +410,7 @@ end
 ---@param flags string[]
 ---@return kiln.BlameView
 local function new_view(s, file_buf, path, rev, label, flags)
-  local self = View.new(Blame, "blame", s.repo, blame_name(label, path)) --[[@as kiln.BlameView]]
+  local self = View.new(Blame, "blame", s.repo, nil, blame_name(label, path)) --[[@as kiln.BlameView]]
   self.session = s
   self.path = path
   self.rev = rev
@@ -422,17 +422,8 @@ local function new_view(s, file_buf, path, rev, label, flags)
   self.loaded = false
   -- Registered with the views of the repository, so that changes of the
   -- repository refresh it.
-  local key = "blame:" .. self.buf
-  s.repo.views[key] = self
-  vim.api.nvim_create_autocmd("BufWipeout", {
-    buffer = self.buf,
-    once = true,
-    callback = function()
-      if s.repo.views[key] == self then
-        s.repo.views[key] = nil
-      end
-    end,
-  })
+  self.key = "blame:" .. self.buf
+  s.repo.views[self.key] = self
   table.insert(s.views, self)
   return self
 end

@@ -76,6 +76,7 @@ function Branch:refresh()
   self.generation = self.generation + 1
   local gen = self.generation
   async.run(function()
+    commits.load_carried(self)
     local function exec(args)
       return self.repo:git(args, { read = true })
     end
