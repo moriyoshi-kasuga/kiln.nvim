@@ -86,7 +86,14 @@ return {
         end
       end
       h.eq("next_section", d.status["]]"])
-      h.eq({ nil, nil }, { d.log["gl"], d.branch["gb"] })
+      -- The branch view is the only one of its kind; a log or a diff opens
+      -- others.
+      h.eq(nil, d.branch["gb"])
+      h.eq({ "log_view", "diff_view", "diff_view_to_head" }, {
+        d.log["gl"],
+        d.diff["gd"],
+        d.diff["gD"],
+      })
       -- gs goes to the Staged section in the status view, as in fugitive.
       h.eq("jump_staged", d.status["gs"][1])
       h.eq("status_view", d.diff["gs"])

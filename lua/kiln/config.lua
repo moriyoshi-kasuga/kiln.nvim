@@ -248,7 +248,6 @@ M.default_mappings = {
     ["u"] = "unstage",
     ["x"] = "discard",
     ["g/"] = { "log_search", mode = "n" },
-    ["gl"] = false,
   }),
   branch = with_common({
     ["u"] = "unstage",
@@ -258,8 +257,6 @@ M.default_mappings = {
   diff = with_common({
     ["u"] = "unstage",
     ["x"] = "discard",
-    ["gd"] = false,
-    ["gD"] = false,
   }),
   -- A line of the blame is a commit line, and the lines of one commit in a
   -- row are a hunk, which ]c and [c move between. The keys that expand, fold

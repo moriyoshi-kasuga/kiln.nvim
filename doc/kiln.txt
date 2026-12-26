@@ -235,9 +235,9 @@ The bracket keys below take a count, as the motions of Vim do, and all but
 `gs`  `gl`  `gb`
 		Open the status, log or branch view of the same
 		repository, in place of the current one by default
-		(|kiln-config-view_switch|). A view does not map the key that
-		opens itself, except `gs`, which goes to the Staged
-		section in the status view (|kiln-status|). `gl` opens
+		(|kiln-config-view_switch|). |CTRL-O| goes back. The branch
+		view does not map `gb`, and in the status view `gs` goes
+		to the Staged section (|kiln-status|). `gl` opens
 		the log of the file or branch under the cursor, or the
 		log starting at the commit under the cursor; elsewhere
 		the log of HEAD. The log of a file starts at HEAD, even

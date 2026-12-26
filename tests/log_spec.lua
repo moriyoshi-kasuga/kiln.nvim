@@ -63,6 +63,47 @@ return {
     end,
   },
   {
+    "gl in the log and gd in the diff view open others, and CTRL-O goes back",
+    function()
+      local dir = h.repo(
+        "echo 1 > a && echo 1 > b && git add a b && git commit -qm both"
+          .. " && echo 2 > a && git commit -qam only-a && echo 2 > b && git commit -qam only-b"
+      )
+      vim.cmd.cd(dir)
+      vim.cmd("enew")
+      local function press(pat, keys)
+        vim.api.nvim_win_set_cursor(0, { vim.fn.match(h.lines(), pat) + 1, 0 })
+        vim.cmd(('execute "normal %s"'):format(keys))
+        h.settle()
+      end
+      local function short(rev)
+        return vim.trim(h.sh(dir, "git rev-parse --short " .. rev))
+      end
+      require("kiln").open({ view = "log", kind = "replace" })
+      h.settle()
+      press(" only-a$", ">")
+      -- On a file, the log of the file; on a commit, the log from it.
+      press("^  M a$", "gl")
+      h.eq("Log: HEAD -- a", h.lines()[1])
+      h.eq(-1, vim.fn.match(h.lines(), " only-b$"))
+      press("^Log", "\\<C-o>")
+      h.eq("Log: HEAD", h.lines()[1])
+      h.eq("  M a", vim.api.nvim_get_current_line())
+      press(" only-a$", "gl")
+      h.eq("Log: " .. short("HEAD~"), h.lines()[1])
+
+      vim.cmd("Kiln diff HEAD~2..HEAD")
+      h.settle()
+      press(" only-a$", "gd")
+      h.eq(("Diff: %s^..%s"):format(short("HEAD~"), short("HEAD~")), h.lines()[1])
+      vim.cmd([[execute "normal \<C-o>"]])
+      h.settle()
+      h.eq("Diff: HEAD~2..HEAD", h.lines()[1])
+      press(" only-a$", "gD")
+      h.eq(("Diff: %s^..HEAD"):format(short("HEAD~")), h.lines()[1])
+    end,
+  },
+  {
     "a commit line shows its author and age at the right edge, outside the text",
     function()
       local dir = h.repo("git commit -q --allow-empty -m c1")
