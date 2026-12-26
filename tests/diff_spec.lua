@@ -114,8 +114,10 @@ return {
       vim.api.nvim_win_set_cursor(0, { 12, 0 })
       vim.api.nvim_feedkeys(vim.keycode("<CR>"), "mx", false)
       h.wait(function()
-        return vim.api.nvim_buf_get_name(0):find("//topic:f", 1, true) ~= nil
+        return vim.b.kiln_path == "f"
       end, "file opened")
+      -- Named after the commit, which topic may leave.
+      h.eq(vim.trim(h.sh(dir, "git rev-parse topic")), vim.b.kiln_rev)
       h.eq(3, vim.fn.line("."))
       h.eq("three", vim.fn.getline("."))
     end,
@@ -128,7 +130,7 @@ return {
         local owner =
           { repo = require("kiln.repo").get(dir), origin_win = vim.api.nvim_get_current_win() }
         local before = vim.api.nvim_get_current_buf()
-        commits.show_file(owner, "topic", "topic", "f", 1, "replace")
+        commits.show_file(owner, "topic", "f", 1, "replace")
         h.wait(function()
           return vim.api.nvim_get_current_buf() ~= before
         end, "file opened")

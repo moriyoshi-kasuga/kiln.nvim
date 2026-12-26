@@ -8,6 +8,7 @@ local View = require("kiln.view")
 local async = require("kiln.async")
 local git = require("kiln.git")
 local parse = require("kiln.parse")
+local show = require("kiln.show")
 local ui = require("kiln.ui")
 
 local M = {}
@@ -110,51 +111,6 @@ local function buffer_text(buf)
     text = vim.iconv(text, "utf-8", fenc) or text
   end
   return text
-end
-
----A read-only buffer of `path` as it is in `rev`, kept while hidden so that
----going back to a blame finds it. Inside kiln.async.run.
----@param repo kiln.Repo
----@param rev string full hash
----@param label string
----@param path string
----@return integer? buf, string? err
-local function show_buffer(repo, rev, label, path)
-  local name = ui.show_name(repo.root, label, path)
-  local buf = ui.buf_named(name)
-  if buf and vim.api.nvim_buf_is_loaded(buf) then
-    vim.bo[buf].bufhidden = "hide"
-    return buf
-  end
-  -- As bytes, so that CRLF line endings can be told and taken off.
-  local res = repo:git({ "cat-file", "blob", rev .. ":" .. path }, { read = true, binary = true })
-  if res.code ~= 0 then
-    return nil, git.summary(res)
-  end
-  local text, eol = res.stdout:gsub("\n$", "")
-  local lines = vim.split(text, "\n", { plain = true })
-  if require("kiln.diffsplit").dos(lines, eol > 0) then
-    lines = vim.tbl_map(function(l)
-      return (l:gsub("\r$", ""))
-    end, lines)
-  end
-  if buf then
-    vim.api.nvim_buf_delete(buf, { force = true })
-  end
-  buf = vim.api.nvim_create_buf(false, true)
-  vim.api.nvim_buf_set_name(buf, name)
-  require("kiln.repo").mark(buf, repo.root)
-  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-  vim.bo[buf].modifiable = false
-  vim.bo[buf].readonly = true
-  vim.bo[buf].bufhidden = "hide"
-  vim.b[buf].kiln_rev = rev
-  vim.b[buf].kiln_path = path
-  local ft = vim.filetype.match({ filename = path, buf = buf })
-  if ft then
-    vim.bo[buf].filetype = ft
-  end
-  return buf
 end
 
 ---The name of a new blame buffer: unique, since the same file at the same
@@ -378,16 +334,6 @@ local function finish(s)
       vim.api.nvim_buf_delete(v.buf, { force = true })
     end
   end
-  for buf in pairs(files) do
-    if
-      buf ~= s.origin_buf
-      and vim.api.nvim_buf_is_valid(buf)
-      and vim.startswith(vim.api.nvim_buf_get_name(buf), "kiln://show/")
-      and #vim.fn.win_findbuf(buf) == 0
-    then
-      vim.api.nvim_buf_delete(buf, { force = true })
-    end
-  end
 end
 
 ---@param s kiln.BlameSession
@@ -539,19 +485,14 @@ local function open(repo, target, opened)
   local origin_view = vim.fn.winsaveview()
   local file_buf, rev, label = origin_buf, nil, "worktree"
   if target.rev then
-    local res = repo:git(
-      { "rev-parse", "--verify", "-q", target.rev .. "^{commit}" },
-      { read = true }
-    )
-    if res.code ~= 0 then
+    local hash, short = show.resolve(repo, target.rev)
+    if not hash or not short then
       ui.notify("unknown revision " .. target.rev, vim.log.levels.ERROR)
       return
     end
-    rev = vim.trim(res.stdout)
-    local short = repo:git({ "rev-parse", "--short", rev }, { read = true })
-    label = vim.trim(short.stdout)
-    -- A file kiln shows at a revision names it as it was given, such as
-    -- HEAD, so the two are compared as commits.
+    rev, label = hash, short
+    -- The side of a diff names its revision as it was given, such as HEAD, so
+    -- the two are compared as commits.
     local shown = vim.b[origin_buf].kiln_rev
     local same = false
     if shown and vim.b[origin_buf].kiln_path == target.path then
@@ -562,7 +503,7 @@ local function open(repo, target, opened)
       same = resolved.code == 0 and vim.trim(resolved.stdout) == rev
     end
     if not same then
-      local buf, err = show_buffer(repo, rev, label, target.path)
+      local buf, err = show.buffer(repo, rev, label, target.path)
       if not buf then
         ui.notify(err or ("%s has no %s"):format(label, target.path), vim.log.levels.ERROR)
         return
@@ -688,18 +629,14 @@ function M.open_file(repo, target, lnum, kind)
   async.run(function()
     local buf, label = nil, "worktree" ---@type integer?, string
     if target.rev then
-      local res = repo:git(
-        { "rev-parse", "--verify", "-q", target.rev .. "^{commit}" },
-        { read = true }
-      )
-      if res.code ~= 0 then
+      local rev, short = show.resolve(repo, target.rev)
+      if not rev or not short then
         ui.notify("unknown revision " .. target.rev, vim.log.levels.ERROR)
         return
       end
-      local rev = vim.trim(res.stdout)
-      label = vim.trim(repo:git({ "rev-parse", "--short", rev }, { read = true }).stdout)
+      label = short
       local err
-      buf, err = show_buffer(repo, rev, label, target.path)
+      buf, err = show.buffer(repo, rev, label, target.path)
       if not buf then
         ui.notify(err or ("%s has no %s"):format(label, target.path), vim.log.levels.ERROR)
         return
@@ -1012,7 +949,7 @@ function Blame:reblame(ctx)
       lnum = before_change(repo, { "HEAD", "--", path }, n.orig)
     end
     local short = vim.trim(repo:git({ "rev-parse", "--short", rev }, { read = true }).stdout)
-    local file_buf, err = show_buffer(repo, rev, short, path)
+    local file_buf, err = show.buffer(repo, rev, short, path)
     if not file_buf then
       ui.notify(err or "", vim.log.levels.ERROR)
       return

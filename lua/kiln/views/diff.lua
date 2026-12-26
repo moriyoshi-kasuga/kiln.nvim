@@ -497,7 +497,7 @@ function Diff:open(ctx)
       ui.open_target({ path = path, lnum = lnum }, origin, ctx._kind)
     end)
   else
-    commits.show_file(self, right, right, d.path, lnum, ctx._kind)
+    commits.show_file(self, right, d.path, lnum, ctx._kind)
   end
 end
 

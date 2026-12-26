@@ -6,6 +6,7 @@ local async = require("kiln.async")
 local diffhl = require("kiln.diffhl")
 local git = require("kiln.git")
 local parse = require("kiln.parse")
+local show = require("kiln.show")
 local ui = require("kiln.ui")
 
 ---@class kiln.CommitOwner: kiln.View
@@ -396,49 +397,28 @@ function M.open(owner, item, kind)
     ui.notify(item.path .. " was deleted in this commit")
     return
   end
-  M.show_file(owner, item.hash, item.commit.short, item.path, item.lnum, kind)
+  M.show_file(owner, item.hash, item.path, item.lnum, kind)
 end
 
----Open `path` as it is in revision `rev`, in a read-only buffer. A buffer
----already open for it is filled again, since a revision such as a branch
----may have moved.
+---Open `path` as it is in revision `rev`, in a read-only buffer.
 ---@param owner kiln.View
 ---@param rev string
----@param label string short name of the revision for the buffer name
 ---@param path string
 ---@param lnum? integer
 ---@param kind? kiln.Kind
-function M.show_file(owner, rev, label, path, lnum, kind)
-  local name = ui.show_name(owner.repo.root, label, path)
+function M.show_file(owner, rev, path, lnum, kind)
   local origin = owner.origin_win
   async.run(function()
-    local res = owner.repo:git({ "show", rev .. ":" .. path }, { read = true })
-    if res.code ~= 0 then
-      ui.notify(git.summary(res), vim.log.levels.ERROR)
+    local hash, short = show.resolve(owner.repo, rev)
+    if not hash or not short then
+      ui.notify("unknown revision " .. rev, vim.log.levels.ERROR)
       return
     end
-    local buf = ui.buf_named(name)
+    local buf, err = show.buffer(owner.repo, hash, short, path)
     if not buf then
-      buf = vim.api.nvim_create_buf(false, true)
-      vim.api.nvim_buf_set_name(buf, name)
-      require("kiln.repo").mark(buf, owner.repo.root)
-      -- :Kiln blame there blames the file at that revision.
-      vim.b[buf].kiln_rev = rev
-      vim.b[buf].kiln_path = path
-      vim.bo[buf].bufhidden = "wipe"
-      local ft = vim.filetype.match({ filename = path, buf = buf })
-      if ft then
-        vim.bo[buf].filetype = ft
-      end
+      ui.notify(err or "", vim.log.levels.ERROR)
+      return
     end
-    local text = res.stdout:gsub("\n$", "")
-    -- Not readonly while it is filled again, which would warn W10.
-    vim.bo[buf].readonly = false
-    vim.bo[buf].modifiable = true
-    vim.api.nvim_buf_set_lines(buf, 0, -1, false, vim.split(text, "\n", { plain = true }))
-    vim.bo[buf].modified = false
-    vim.bo[buf].modifiable = false
-    vim.bo[buf].readonly = true
     ui.open_target({ buf = buf, lnum = lnum }, origin, kind)
   end)
 end

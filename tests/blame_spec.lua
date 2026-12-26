@@ -420,7 +420,8 @@ return {
       h.eq(worktree, buf_of(file_win))
       assert(not vim.wo[file_win].scrollbind)
       for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-        assert(not vim.api.nvim_buf_get_name(buf):find("^kiln://"), vim.api.nvim_buf_get_name(buf))
+        local name = vim.api.nvim_buf_get_name(buf)
+        assert(not name:find("^kiln://blame/"), name)
       end
     end,
   },
@@ -437,7 +438,6 @@ return {
       vim.cmd("normal gq")
       require("kiln.commits").show_file(
         { repo = require("kiln.repo").get(dir) },
-        short(dir, "HEAD~2"),
         short(dir, "HEAD~2"),
         "f",
         nil,

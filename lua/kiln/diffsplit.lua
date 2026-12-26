@@ -105,6 +105,8 @@ local function scratch(repo, side, lines, editable, fileformat)
           if
             vim.api.nvim_buf_is_valid(buf)
             and not vim.bo[buf].modified
+            -- Opened as a file since (kiln.show).
+            and not vim.b[buf].kiln_keep
             and #vim.fn.win_findbuf(buf) == 0
           then
             vim.api.nvim_buf_delete(buf, { force = true })

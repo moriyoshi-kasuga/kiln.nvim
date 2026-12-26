@@ -287,7 +287,7 @@ return {
       vim.cmd("enew")
       local owner =
         { repo = require("kiln.repo").get(dir), origin_win = vim.api.nvim_get_current_win() }
-      require("kiln.commits").show_file(owner, "HEAD~", "HEAD~", "d/f", 1, "replace")
+      require("kiln.commits").show_file(owner, "HEAD~", "d/f", 1, "replace")
       h.wait(function()
         return vim.b.kiln_path == "d/f"
       end, "file shown")
@@ -363,6 +363,48 @@ return {
       end, "file of the commit")
       h.eq(20, vim.api.nvim_win_get_cursor(0)[1])
       h.eq("twenty", vim.api.nvim_get_current_line())
+    end,
+  },
+  {
+    "CTRL-O goes back to a file of a commit, also after a blame or a diff of it closed",
+    function()
+      local dir = h.repo(
+        "seq 1 30 > f && git add f && git commit -qm c1 && echo 31 >> f && git commit -qam c2"
+      )
+      vim.cmd.cd(dir)
+      vim.cmd("enew")
+      local owner = { repo = require("kiln.repo").get(dir) }
+      local function back(what)
+        vim.cmd("enew")
+        vim.cmd([[execute "normal! \<C-o>"]])
+        h.eq("f", vim.b.kiln_path, what)
+        h.eq(20, vim.fn.line("."), what)
+        h.eq("20", vim.api.nvim_get_current_line(), what)
+      end
+      require("kiln.commits").show_file(owner, "HEAD~", "f", 20, "replace")
+      h.wait(function()
+        return vim.b.kiln_path == "f"
+      end, "file shown")
+      back("hidden")
+
+      vim.cmd("Kiln blame")
+      h.settle()
+      h.eq("kilnblame", vim.bo.filetype)
+      vim.cmd("normal gq")
+      h.settle()
+      back("blame closed")
+
+      -- The side of a diff is the same buffer.
+      require("kiln.diffsplit").open(
+        owner.repo,
+        { rev = "HEAD~", label = vim.trim(h.sh(dir, "git rev-parse --short HEAD~")), path = "f" },
+        { worktree = true, path = "f" }
+      )
+      h.settle()
+      h.eq(2, #vim.api.nvim_list_tabpages())
+      vim.cmd("tabclose")
+      h.settle()
+      back("diff closed")
     end,
   },
   {
