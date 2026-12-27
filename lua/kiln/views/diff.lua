@@ -8,7 +8,6 @@ local commits = require("kiln.commits")
 local diffhl = require("kiln.diffhl")
 local git = require("kiln.git")
 local parse = require("kiln.parse")
-local ui = require("kiln.ui")
 
 ---@class kiln.DiffRange
 ---@field left string
@@ -416,19 +415,6 @@ function Diff:parts(ctx)
   return { from = from, to = r.right, label = range_text(r), picks = picks }
 end
 
----Where line `lnum` of `path` in HEAD is in the worktree, which uncommitted
----changes may have moved it in. Inside kiln.async.run.
----@param path string
----@param lnum integer
----@return integer
-function Diff:worktree_lnum(path, lnum)
-  local args = vim.list_extend({ "diff" }, git.DIFF_FLAGS)
-  vim.list_extend(args, { "-U0", "HEAD", "--", path })
-  local res = self.repo:git(args, { read = true, diff = true })
-  local file = res.code == 0 and parse.diff(res.stdout)[1]
-  return file and parse.map_lnum(file.hunks, lnum) or lnum
-end
-
 ---Expand the file at `path` and put the cursor on its line `lnum` of the
 ---right side, once the view is drawn: the line the change added, or the hunk
 ---around it, or the file.
@@ -456,39 +442,6 @@ function Diff:focus(path, lnum)
       end
     end
     return hunk or file
-  end
-end
-
----Open the file as it is on the right side of the range: the file in the
----worktree when that is HEAD. On a diff line the cursor goes to that line.
----@param ctx kiln.Ctx
-function Diff:open(ctx)
-  local n = self.nodes[ctx.range[1]]
-  local citem = n and commits.item(n)
-  if citem then
-    commits.open(self, citem, ctx._kind)
-    return
-  end
-  local d = n and n.diff
-  local r = self.range
-  if not d then
-    return
-  end
-  if d.deleted then
-    ui.notify(d.path .. " is deleted on the right side")
-    return
-  end
-  local lnum = n.hunk and parse.new_side_lnum(n.hunk, n.index)
-  local right = r.right
-  if right == "HEAD" then
-    local path = vim.fs.joinpath(self.repo.root, d.path)
-    local origin = self.origin_win
-    async.run(function()
-      lnum = lnum and self:worktree_lnum(d.path, lnum)
-      ui.open_target({ path = path, lnum = lnum }, origin, ctx._kind)
-    end)
-  else
-    commits.show_file(self, right, d.path, lnum, ctx._kind)
   end
 end
 

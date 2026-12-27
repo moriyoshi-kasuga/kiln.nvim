@@ -1,0 +1,149 @@
+-- Which file, at which revision and on which line, the line of a view stands
+-- for. The keys that open a file, blame it or show its sides all read it from
+-- here, so that they agree.
+local git = require("kiln.git")
+local parse = require("kiln.parse")
+
+local M = {}
+
+---@class kiln.Place a file on one side of a change
+---@field path string
+---@field rev? string "" is the index; nil the worktree
+---@field label? string names `rev` when it is not to be shown as it is
+---@field lnum? integer the line there, on a line of a diff
+
+---@class kiln.Places
+---@field old? kiln.Place before the change; nil when there is no such side to show
+---@field new kiln.Place after it
+---@field deleted? string the change deleted the file, so `new` has none: says so to the user
+---@field removed? boolean the line was removed, and `new.lnum` is where it was
+
+---The line a line of a view stands for in the version of the file its view
+---lists: a removed line is the one that follows it there.
+---@param n kiln.Node
+---@return integer?
+function M.lnum(n)
+  -- A line of a conflict has the line of the worktree.
+  return n.lnum or n.hunk and parse.new_side_lnum(n.hunk, n.index) or nil
+end
+
+---The two sides of the file on the line `n` of `view`; nil when it stands for
+---no file.
+---@param view kiln.View
+---@param n? kiln.Node
+---@return kiln.Places?
+function M.at(view, n)
+  if not n then
+    return nil
+  end
+  local c, file, d = n.commit, n.file, n.diff
+  local old, new, deleted ---@type kiln.Place?, kiln.Place?, string?
+  if c and n.kind == "blame" then
+    local before = n.previous or { hash = c.hash .. "^", path = n.path }
+    old = { rev = before.hash, label = c.short .. "^", path = before.path }
+    new = {
+      rev = c.hash,
+      label = c.short,
+      path = n.path --[[@as string]],
+      lnum = n.orig,
+    }
+  elseif c and file then
+    local name = c.stash or c.short
+    old = { rev = c.hash .. "^", label = name .. "^", path = file.old_path or file.path }
+    new = { rev = c.hash, label = name, path = file.path }
+    deleted = file.status == "D" and "was deleted in this commit" or nil
+  elseif d and view.name == "diff" then
+    local dv = view --[[@as kiln.DiffView]]
+    local r, base = dv.range, dv.range.merge_base and dv.base or nil
+    old = {
+      rev = base and base.hash or dv.left or r.left,
+      label = base and base.short or r.left,
+      path = d.old_path or d.path,
+    }
+    new = { rev = r.right, path = d.path }
+    deleted = d.deleted and "is deleted on the right side" or nil
+  elseif file and n.section then
+    local f = file --[[@as kiln.StatusFile]]
+    if f.section == "staged" then
+      old = { rev = "HEAD", path = f.entry.orig_path or f.path }
+      new = { rev = "", label = "index", path = f.path }
+    else
+      old = f.section == "unstaged" and { rev = "", label = "index", path = f.path } or nil
+      new = { path = f.path }
+    end
+    deleted = (f.letter == "D" or (f.diff and f.diff.deleted)) and "is deleted" or nil
+  end
+  if not new then
+    return nil
+  end
+  new.lnum = new.lnum or M.lnum(n)
+  local removed = false
+  if n.hunk then
+    if old then
+      old.lnum = parse.old_side_lnum(n.hunk, n.index)
+    end
+    removed = n.index ~= nil and n.hunk.lines[n.index]:sub(1, 1) == "-"
+  end
+  return { old = old, new = new, deleted = deleted, removed = removed }
+end
+
+---Whether `place` is shown as the file in the worktree, which can be edited,
+---instead of as what git has: in the index or in HEAD.
+---@param place kiln.Place
+---@return boolean
+function M.is_worktree(place)
+  return place.rev == nil or place.rev == "" or place.rev == "HEAD"
+end
+
+---Where the line of `place` is in the worktree, which the changes since may
+---have moved it in. Inside kiln.async.run.
+---@param repo kiln.Repo
+---@param place kiln.Place
+---@param path? string what the file is named in the worktree, when that is another name
+---@return integer?
+function M.worktree_lnum(repo, place, path)
+  if not place.lnum or not place.rev then
+    return place.lnum
+  end
+  local args = vim.list_extend({ "diff" }, git.DIFF_FLAGS)
+  vim.list_extend(args, { "-U0", "--find-renames" })
+  if place.rev ~= "" then
+    table.insert(args, place.rev)
+  end
+  vim.list_extend(args, { "--", place.path, path })
+  local res = repo:git(args, { read = true, diff = true })
+  local file = res.code == 0 and parse.diff(res.stdout)[1]
+  return file and parse.map_lnum(file.hunks, place.lnum) or place.lnum
+end
+
+---Open the file of the line under the cursor as the view lists it: as it is
+---in the commit or on the right side of the range, and the file in the
+---worktree when that is the index or HEAD.
+---@param ctx kiln.Ctx
+function M.open(ctx)
+  local view = ctx._view
+  local ui = require("kiln.ui")
+  local at = M.at(view, view.nodes[ctx.range[1]])
+  if not at then
+    return
+  end
+  local new = at.new
+  if at.deleted then
+    ui.notify(new.path .. " " .. at.deleted)
+    return
+  end
+  if not M.is_worktree(new) then
+    local rev = new.rev --[[@as string]]
+    require("kiln.commits").show_file(view, rev, new.path, new.lnum, ctx._kind)
+    return
+  end
+  local origin = view.origin_win
+  require("kiln.async").run(function()
+    ui.open_target({
+      path = vim.fs.joinpath(view.repo.root, new.path),
+      lnum = M.worktree_lnum(view.repo, new),
+    }, origin, ctx._kind)
+  end)
+end
+
+return M

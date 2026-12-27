@@ -246,6 +246,12 @@ function View:close()
   ui.quit_buf(self.buf, self.origin_tab)
 end
 
+---Open the file under the cursor as the view lists it.
+---@param ctx kiln.Ctx
+function View:open(ctx)
+  require("kiln.place").open(ctx)
+end
+
 ---@param mode "n"|"v"
 ---@param l1 integer
 ---@param l2 integer

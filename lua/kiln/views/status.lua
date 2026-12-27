@@ -1,5 +1,4 @@
 local View = require("kiln.view")
-local async = require("kiln.async")
 local git = require("kiln.git")
 local parse = require("kiln.parse")
 local patch = require("kiln.patch")
@@ -861,50 +860,6 @@ function Status:collapse(ctx)
     return target and view:find_line(function(n)
       return n.id == target
     end)
-  end)
-end
-
----@param ctx kiln.Ctx
-function Status:open(ctx)
-  local n = self.nodes[ctx.range[1]]
-  local citem = n and commits.item(n)
-  if citem then
-    commits.open(self, citem, ctx._kind)
-    return
-  end
-  if not n or not n.file then
-    return
-  end
-  local file = n.file
-  if file.letter == "D" or (file.diff and file.diff.deleted) then
-    ui.notify(file.path .. " is deleted")
-    return
-  end
-  local lnum
-  if n.kind == "hunk" then
-    lnum = parse.new_side_lnum(n.hunk)
-  elseif n.kind == "line" then
-    lnum = parse.new_side_lnum(n.hunk, n.index)
-  elseif n.kind == "conflict" then
-    lnum = n.lnum
-  end
-  local target = { path = vim.fs.joinpath(self.repo.root, file.path), lnum = lnum }
-  if not (lnum and n.section == "staged") then
-    ui.open_target(target, self.origin_win, ctx._kind)
-    return
-  end
-  local origin = self.origin_win
-  async.run(function()
-    -- The line is a line of the index; unstaged changes may have moved it in
-    -- the worktree.
-    local args = vim.list_extend({ "diff" }, git.DIFF_FLAGS)
-    vim.list_extend(args, { "-U0", "--", file.path })
-    local res = self.repo:git(args, { read = true, diff = true })
-    local diff = res.code == 0 and parse.diff(res.stdout)[1]
-    if diff then
-      target.lnum = parse.map_lnum(diff.hunks, target.lnum)
-    end
-    ui.open_target(target, origin, ctx._kind)
   end)
 end
 

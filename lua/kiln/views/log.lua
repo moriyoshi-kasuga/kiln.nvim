@@ -325,12 +325,4 @@ function Log:opens(item)
   return commits.opens(self, item)
 end
 
----@param ctx kiln.Ctx
-function Log:open(ctx)
-  local item = ctx._items[1]
-  if item then
-    commits.open(self, item, ctx._kind)
-  end
-end
-
 return M

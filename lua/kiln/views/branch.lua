@@ -402,14 +402,4 @@ function Branch:opens(item)
   return commits.opens(self, item)
 end
 
----Open the file of a commit under the cursor. A branch line opens its log
----(kiln.actions.open).
----@param ctx kiln.Ctx
-function Branch:open(ctx)
-  local item = ctx._items[1]
-  if item and item.kind ~= "section" and item.kind ~= "branch" then
-    commits.open(self, item, ctx._kind)
-  end
-end
-
 return M

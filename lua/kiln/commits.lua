@@ -21,7 +21,6 @@ local ui = require("kiln.ui")
 ---@field path? string
 ---@field file? { status: string, path: string, old_path?: string }
 ---@field in_diff? boolean the item came from a diff line, not the file line
----@field lnum? integer the line of the file in the commit that a diff line stands for
 ---@field parent? string branch view: id of the branch line the commit is listed under
 
 local M = {}
@@ -198,8 +197,6 @@ function M.item(n)
       path = n.file.path,
       file = n.file,
       in_diff = n.kind == "commit_diff",
-      -- The line of the file in the commit that a diff line stands for.
-      lnum = n.hunk and parse.new_side_lnum(n.hunk, n.index) or nil,
     }
   end
 end
@@ -398,21 +395,6 @@ function M.opens(owner, item)
     return not item.in_diff and not owner.expanded[file_id(item.hash, item.path)]
   end
   return not owner.expanded[commit_id(item.hash)]
-end
-
----Open a file as it was in the commit of the item.
----@param owner kiln.CommitOwner
----@param item kiln.CommitItem
----@param kind? kiln.Kind
-function M.open(owner, item, kind)
-  if item.kind ~= "commit_file" then
-    return
-  end
-  if item.file.status == "D" then
-    ui.notify(item.path .. " was deleted in this commit")
-    return
-  end
-  M.show_file(owner, item.hash, item.path, item.lnum, kind)
 end
 
 ---Open `path` as it is in revision `rev`, in a read-only buffer.
