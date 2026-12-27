@@ -494,6 +494,26 @@ return {
     end,
   },
   {
+    "ga on a line removed from a file renamed in the index blames it in HEAD",
+    function()
+      local dir = h.repo(
+        "seq 1 20 > a && git add a && git commit -qm c1 && git mv a b"
+          .. " && perl -ni -e 'print unless /^15$/' b"
+      )
+      vim.cmd.cd(dir)
+      vim.cmd("enew")
+      require("kiln").open({ view = "status", kind = "replace" })
+      h.settle()
+      vim.api.nvim_win_set_cursor(0, { vim.fn.match(h.lines(), "^M b$") + 1, 0 })
+      vim.cmd("normal >")
+      h.settle()
+      vim.api.nvim_win_set_cursor(0, { vim.fn.match(h.lines(), "^  -15$") + 1, 0 })
+      vim.cmd("normal ga")
+      h.settle()
+      h.eq({ "kilnblame", 15 }, { vim.bo.filetype, vim.fn.line(".") })
+    end,
+  },
+  {
     "options that change what git blame prints are refused",
     function()
       local dir = h.repo(HISTORY)

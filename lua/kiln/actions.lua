@@ -1439,7 +1439,7 @@ function M.blame(ctx)
   elseif side.rev == "" then
     -- The line was removed from the index, where staged changes may have
     -- moved it from where it is in HEAD.
-    target = { rev = "HEAD", path = side.path }
+    target = { rev = "HEAD", path = n.file.entry.orig_path or side.path }
     lnum = side.lnum
       and function()
         local args = { "--cached", "--", target.path, side.path }
