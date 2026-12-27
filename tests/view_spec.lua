@@ -549,4 +549,104 @@ return {
       assert(bufs[1] ~= bufs[2])
     end,
   },
+  {
+    "i, ]c and [c scroll to show the hunk whole",
+    function()
+      local dir = h.repo(
+        "for i in 1 2 3 4 5 6; do echo x > a$i; done; seq 1 90 > f && git add . && git commit -qm c1"
+          -- A hunk of 8 lines, one of 27 lines and one of 8 lines.
+          .. " && perl -pi -e 's/^10$/ten/; $_ = qq(b$_) if $. >= 40 && $. < 50; s/^80$/eighty/' f"
+          .. " && for i in 1 2 3 4 5 6; do echo y > a$i; done"
+      )
+      vim.cmd.cd(dir)
+      ---Whether the hunk of the cursor line starts there, and the first and
+      ---last lines of it and of the window.
+      local function state()
+        local view = require("kiln.view").of_buf(vim.api.nvim_get_current_buf())
+        local lnum = vim.fn.line(".")
+        local first, last = view:hunk_lines(lnum)
+        h.eq(lnum, first, "at the header")
+        vim.cmd("redraw")
+        h.eq(lnum, vim.fn.line("."), "still at the header")
+        return first, last, vim.fn.line("w0"), vim.fn.line("w$")
+      end
+      for _, wrap in ipairs({ false, true }) do
+        for _, scrolloff in ipairs({ 0, 3 }) do
+          local case = ("wrap=%s scrolloff=%d"):format(wrap, scrolloff)
+          vim.cmd("silent! only | silent! %bwipeout!")
+          vim.cmd("Kiln status kind=split")
+          vim.cmd("resize 14")
+          vim.wo.wrap = wrap
+          vim.wo.scrolloff = scrolloff
+          h.settle()
+          -- The file is at the end of the window.
+          vim.api.nvim_win_set_cursor(0, { vim.fn.match(h.lines(), "^M f$") + 1, 0 })
+          vim.cmd("normal i")
+          h.settle()
+          local first, last, top, bottom = state()
+          assert(top <= first and last <= bottom, case .. ": opened, " .. vim.inspect({ state() }))
+          -- No further than it takes.
+          if scrolloff == 0 then
+            h.eq(last, bottom, case)
+          end
+          -- Higher than the window: from its top.
+          vim.cmd("normal ]c")
+          first, last, top, bottom = state()
+          assert(last > bottom, case)
+          h.eq(first - scrolloff, top, case)
+          vim.cmd("normal ]c")
+          first, last, top, bottom = state()
+          assert(top <= first and last <= bottom, case .. ": next")
+          vim.cmd("normal 2[c")
+          first, last, top, bottom = state()
+          assert(top <= first and last <= bottom, case .. ": previous")
+          -- Already whole in the window: nothing moves.
+          vim.cmd("normal! j")
+          vim.cmd("normal [c")
+          h.eq(top, select(3, state()), case)
+        end
+      end
+      vim.cmd("silent! only")
+    end,
+  },
+  {
+    "a hunk with lines that wrap and a conflict are shown whole",
+    function()
+      local dir = h.repo(
+        "seq 1 30 > f && git add . && git commit -qm c1 && git switch -qc side"
+          .. " && perl -pi -e 's/^20$/theirs/' f && git commit -qam s1 && git switch -q main"
+          .. " && perl -pi -e 's/^20$/ours/' f && git commit -qam c2"
+      )
+      vim.cmd.cd(dir)
+      local function last_shown()
+        vim.cmd("redraw")
+        local view = require("kiln.view").of_buf(vim.api.nvim_get_current_buf())
+        local first, last = view:hunk_lines(vim.fn.line("."))
+        assert(first == vim.fn.line(".") and first >= vim.fn.line("w0"))
+        return last <= vim.fn.line("w$")
+      end
+      h.sh(dir, [[perl -pi -e 's/^10$/"ten " x 60/e' f]])
+      vim.cmd("silent! only | silent! %bwipeout!")
+      vim.cmd("Kiln status kind=split")
+      vim.cmd("resize 14")
+      vim.wo.wrap = true
+      h.settle()
+      vim.api.nvim_win_set_cursor(0, { vim.fn.match(h.lines(), "^M f$") + 1, 0 })
+      vim.cmd("normal i")
+      h.settle()
+      assert(last_shown(), "wrapped")
+
+      h.sh(dir, "git checkout -q f && (git merge -q side >/dev/null || true)")
+      vim.cmd("silent! only | silent! %bwipeout!")
+      vim.cmd("Kiln status kind=split")
+      vim.cmd("resize 8")
+      h.settle()
+      vim.api.nvim_win_set_cursor(0, { vim.fn.match(h.lines(), " f$") + 1, 0 })
+      vim.cmd("normal i")
+      h.settle()
+      assert(vim.api.nvim_get_current_line():find("Conflict at line"))
+      assert(last_shown(), "conflict")
+      vim.cmd("silent! only")
+    end,
+  },
 }

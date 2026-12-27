@@ -432,10 +432,10 @@ function Diff:focus(path, lnum, removed)
           local minus = n.hunk.lines[n.index]:sub(1, 1) == "-"
           if removed then
             if minus and parse.old_side_lnum(n.hunk, n.index) == removed then
-              return l
+              return l, true
             end
           elseif not minus and parse.new_side_lnum(n.hunk, n.index) == lnum then
-            return l
+            return l, true
           end
         elseif lnum and n.hunk_header and n.hunk then
           local h = n.hunk --[[@as kiln.Hunk]]
@@ -447,7 +447,7 @@ function Diff:focus(path, lnum, removed)
         end
       end
     end
-    return hunk or file
+    return hunk or file, true
   end
 end
 

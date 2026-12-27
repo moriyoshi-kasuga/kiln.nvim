@@ -190,16 +190,27 @@ local function is_file(n)
   return n.kind == "file" or n.kind == "commit_file" or n.kind == "range_file"
 end
 
+---Go to a hunk header and show the hunk whole. In visual mode the window
+---scrolls only as far as the cursor goes, as with the motions of Vim.
+---@param ctx kiln.Ctx
+---@param dir 1|-1
+---@param from integer
+local function jump_hunk(ctx, dir, from)
+  if ctx._view:jump(is_hunk, dir, from, ctx._count) and vim.fn.mode() == "n" then
+    ctx._view:show_hunk()
+  end
+end
+
 ---Jump between hunk headers, [count] of them, from the cursor. In visual mode
 ---the selection extends to it (kiln.mappings).
 ---@param ctx kiln.Ctx
 function M.next_hunk(ctx)
-  ctx._view:jump(is_hunk, 1, ctx.range[2], ctx._count)
+  jump_hunk(ctx, 1, ctx.range[2])
 end
 
 ---@param ctx kiln.Ctx
 function M.prev_hunk(ctx)
-  ctx._view:jump(is_hunk, -1, ctx.range[1], ctx._count)
+  jump_hunk(ctx, -1, ctx.range[1])
 end
 
 ---@param ctx kiln.Ctx
@@ -320,7 +331,7 @@ function M.next_expand(ctx)
         return is_hunk(m) and file_key(m) == key
       end)
       if hit then
-        return hit
+        return hit, true
       end
       local at = v:find_line(function(m)
         return is_file(m) and file_key(m) == key
@@ -337,7 +348,7 @@ function M.next_expand(ctx)
         for i = at + 1, vim.api.nvim_buf_line_count(v.buf) do
           local m = v.nodes[i]
           if m and is_stop(m) then
-            return i
+            return i, true
           end
         end
         return nil
@@ -352,7 +363,9 @@ function M.next_expand(ctx)
     call(ctx, "expand", ctx)
     return
   end
-  view:jump(is_stop, 1, l)
+  if view:jump(is_stop, 1, l) then
+    view:show_hunk()
+  end
 end
 
 ---Jump to the file or commit [count] of the first of `sections` the status

@@ -50,7 +50,8 @@ local ns = vim.api.nvim_create_namespace("kiln.view")
 ---@field origin_tab? integer tab page a "tab" view was opened from, which closing it goes back to
 ---@field generation integer
 ---@field stale? boolean the repository changed and the view has not drawn since
----@field next_cursor? fun(view: kiln.View): integer? where the next drawing puts the cursor, once
+---@field next_cursor? fun(view: kiln.View): integer?, boolean? where the next drawing puts the
+---  cursor, once, and whether to scroll to show the hunk there whole
 ---@field refresh fun(self: kiln.View) re-fetch and redraw; implemented by each view
 ---@field build_lines fun(self: kiln.View): kiln.Line[] implemented by each view
 ---@field items fun(self: kiln.View, l1: integer, l2: integer, mode?: "n"|"v"): table[] implemented by each view
@@ -425,9 +426,10 @@ function View:render(lines, cursor)
   -- Taken before the call, so that it can set itself again to wait for a
   -- later drawing.
   local pick = self.next_cursor
+  local reveal ---@type boolean?
   if not target and pick then
     self.next_cursor = nil
-    target = pick(self)
+    target, reveal = pick(self)
   end
   if not target and old_node then
     target = self:find_line(function(n)
@@ -475,6 +477,71 @@ function View:render(lines, cursor)
       curswant = saved.curswant,
       topline = topline,
     })
+  end)
+  if reveal then
+    self:show_hunk()
+  end
+end
+
+---The lines of the hunk or conflict that line `lnum` is in.
+---@param lnum integer
+---@return integer? first, integer? last
+function View:hunk_lines(lnum)
+  local n = self.nodes[lnum]
+  local function same(m)
+    return m ~= nil
+      and (
+        (n.hunk ~= nil and m.hunk == n.hunk)
+        or (n.kind == "conflict" and m.kind == "conflict" and m.file == n.file)
+      )
+  end
+  if not n or not same(n) then
+    return nil
+  end
+  local first, last = lnum, lnum
+  while not self.nodes[first].hunk_header and same(self.nodes[first - 1]) do
+    first = first - 1
+  end
+  while same(self.nodes[last + 1]) and not self.nodes[last + 1].hunk_header do
+    last = last + 1
+  end
+  return first, last
+end
+
+---Scroll the window as little as it takes to show the hunk under the cursor
+---whole. One that is higher than the window starts at its top, when that
+---keeps the cursor line in it.
+function View:show_hunk()
+  local win = self:win()
+  if not win then
+    return
+  end
+  vim.api.nvim_win_call(win, function()
+    local lnum = vim.fn.line(".")
+    local first, last = self:hunk_lines(lnum)
+    if not first or not last then
+      return
+    end
+    local top = vim.fn.line("w0")
+    if top <= first and vim.fn.line("w$") >= last then
+      return
+    end
+    local height = vim.fn.getwininfo(win)[1].height
+    ---Screen lines from line `from` to line `to`, wrapped ones counted.
+    local function span(from, to)
+      return vim.api.nvim_win_text_height(win, { start_row = from - 1, end_row = to - 1 }).all
+    end
+    if first < top or span(first, last) > height then
+      if span(first, lnum) > height then
+        return
+      end
+      top = first
+    else
+      while span(top, last) > height do
+        top = top + 1
+      end
+    end
+    vim.fn.winrestview({ topline = top })
   end)
 end
 

@@ -211,7 +211,9 @@ The bracket keys below take a count, as the motions of Vim do, and all but
 		they fold the section. `=` toggles as in fugitive,
 		each item of a selection on its own; `<Tab>` is left
 		to Vim, since most terminals send it for |CTRL-I|.
-`]c`  `[c`	Next or previous hunk.
+`]c`  `[c`	Next or previous hunk. The window scrolls to show the
+		hunk whole, or from its top when it is higher than the
+		window; `i` does the same.
 `]m`  `[m`  `]/`  `[/`
 		Next or previous file, as in fugitive ("m" and "/"
 		appear in file names).
