@@ -1343,7 +1343,7 @@ selected in visual mode:
 	`commits`	the commits on those lines, oldest first, each
 			`{ hash, short, subject }`
 	`files`		the files on those lines, each
-			`{ path, old_path, status, source, commit }`
+			`{ path, old_path, status, source, commit, lnum }`
 	`branches`	the branches on those lines, each
 			`{ name, ref, remote, current }`
 
@@ -1352,6 +1352,12 @@ For a file, `status` is a letter such as `M`, `A`, `D`, `R` or `?`, and
 listed: `"unstaged"`, `"staged"`, `"untracked"` or `"unmerged"` in the status
 view, `"commit"` inside a commit (whose hash is `commit`), `"diff"` in the
 diff view. A line inside a commit counts for both the commit and its file.
+On a line of a diff or a conflict, `lnum` is its line in the version of the
+file that is listed: in the worktree, in the index for a staged file, in the
+commit, or on the right side of the range. A removed line has the one that
+follows it. With several lines selected, it is the first one of the file. A
+deleted file has none.
+
 Other fields are internal. A later version may add values to these lists, such
 as a `view.name` for a new view.
 
@@ -1359,8 +1365,16 @@ A branch has its `name`, such as `main` or `origin/main`, and its full
 `ref`, such as `refs/heads/main`. Give git the `ref`: where a tag has the
 same name as the branch, git takes the name for the tag.
 >lua
-	-- Open the selected commits on the forge.
+	-- Open the file of a commit at the line under the cursor on the
+	-- forge, or the selected commits.
 	["gx"] = function(ctx)
+	  local f = ctx.files[1]
+	  if f and f.commit then
+	    local at = f.path .. (f.lnum and ":" .. f.lnum or "")
+	    vim.system({ "gh", "browse", at, "--commit=" .. f.commit },
+	      { cwd = ctx.root })
+	    return
+	  end
 	  for _, c in ipairs(ctx.commits) do
 	    vim.system({ "gh", "browse", c.hash }, { cwd = ctx.root })
 	  end

@@ -16,6 +16,8 @@ local M = {}
 ---@field status string status letter, such as "M", "A", "D", "R" or "?"
 ---@field source "unstaged"|"staged"|"untracked"|"unmerged"|"commit"|"diff"
 ---@field commit? string hash of the commit, when source is "commit"
+---@field lnum? integer the line in the version of the file that is listed, on a line of a
+---  diff or a conflict
 
 ---@class kiln.CtxBranch
 ---@field name string short name, such as "main" or "origin/main"
@@ -81,11 +83,15 @@ end
 
 function BUILD.files(nodes, l1, l2)
   local list, seen = {}, {}
-  local function add(f)
+  local function add(f, n, deleted)
     local key = f.source .. ":" .. (f.commit or "") .. ":" .. f.path
     if not seen[key] then
-      seen[key] = true
+      seen[key] = f
       table.insert(list, f)
+    end
+    -- The first of the lines selected that has one.
+    if not seen[key].lnum and not deleted then
+      seen[key].lnum = require("kiln.place").lnum(n)
     end
   end
   for lnum = l1, l2 do
@@ -101,7 +107,7 @@ function BUILD.files(nodes, l1, l2)
         status = f.status,
         source = "commit",
         commit = n.commit.hash,
-      })
+      }, n, f.status == "D")
     elseif n.diff then
       local d = n.diff --[[@as kiln.FileDiff]]
       add({
@@ -109,7 +115,7 @@ function BUILD.files(nodes, l1, l2)
         old_path = d.rename and d.old_path or nil,
         status = diff_status(d),
         source = "diff",
-      })
+      }, n, d.deleted)
     elseif n.file and STATUS_SOURCES[n.section] then
       local f = n.file --[[@as kiln.StatusFile]]
       add({
@@ -117,7 +123,7 @@ function BUILD.files(nodes, l1, l2)
         old_path = f.entry and f.entry.orig_path or nil,
         status = f.letter,
         source = STATUS_SOURCES[n.section],
-      })
+      }, n, f.letter == "D" or (f.diff and f.diff.deleted))
     end
     ::continue::
   end
