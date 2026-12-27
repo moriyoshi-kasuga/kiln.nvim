@@ -839,4 +839,66 @@ return {
       h.eq(vim.fs.joinpath(dir, "g"), vim.api.nvim_buf_get_name(buf_of(file_win)))
     end,
   },
+  {
+    ":Kiln blame and :Kiln diffsplit in a view act on the file under the cursor",
+    function()
+      local dir = h.repo(
+        "seq 1 9 > f && git add f && git commit -qm c1"
+          .. " && perl -pi -e 's/^5$/  5/' f && git commit -qam c2 && echo 10 >> f"
+      )
+      vim.cmd.cd(dir)
+      ---Run `cmd` in `view` on the line matching the last of `pats`, after
+      ---expanding the lines matching the others. Returns what the windows
+      ---show, and the line of the cursor.
+      local function run(view, pats, cmd)
+        vim.cmd("silent! tabonly | silent! only | silent! %bwipeout!")
+        vim.cmd("Kiln " .. view .. " kind=replace")
+        h.settle()
+        for i, pat in ipairs(pats) do
+          local l = vim.fn.match(h.lines(), pat) + 1
+          assert(l > 0, pat .. " in\n" .. table.concat(h.lines(), "\n"))
+          vim.api.nvim_win_set_cursor(0, { l, 0 })
+          vim.cmd(i < #pats and "normal >" or cmd)
+          h.settle()
+        end
+        local shown = vim.tbl_map(function(win)
+          local name = vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win))
+          return { name, h.lines(vim.api.nvim_win_get_buf(win)) }
+        end, vim.api.nvim_tabpage_list_wins(0))
+        return { shown, vim.fn.line(".") }
+      end
+      for _, case in ipairs({
+        { "log", { " c2$", "^  M f$", "^    +  5$" } },
+        { "log", { " c2$", "^  M f$", "^    -5$" } },
+        { "diff HEAD~..HEAD", { "^M f ", "^  +  5$" } },
+        { "status", { "^M f$", "^  +10$" } },
+      }) do
+        local key = run(case[1], case[2], "normal ga")
+        h.eq(2, #key[1])
+        h.eq(key, run(case[1], case[2], "Kiln blame"), case[1])
+        key = run(case[1], case[2], "normal dv")
+        h.eq(2, #key[1])
+        h.eq(key, run(case[1], case[2], "Kiln diffsplit"), case[1])
+      end
+      -- The options go to git.
+      local pats = { " c2$", "^  M f$", "^    +  5$" }
+      local plain = run("log", pats, "Kiln blame")[1][1][2][5]
+      local spaces = run("log", pats, "Kiln blame -w")[1][1][2][5]
+      h.eq({ short(dir, "HEAD"), short(dir, "HEAD~") }, {
+        plain:match("^%x+"),
+        spaces:match("^%x+"),
+      })
+      local msgs, restore = h.capture_notify()
+      run("log", { " c2$" }, "Kiln blame")
+      run("log", pats, "Kiln blame HEAD~")
+      run("log", pats, "Kiln diffsplit HEAD~")
+      restore()
+      h.eq({
+        "kiln: no file under the cursor",
+        "kiln: in a view, blame takes no revision: it acts on the line under the cursor",
+        "kiln: in a view, diffsplit takes no revision: it acts on the line under the cursor",
+      }, msgs)
+      vim.cmd("silent! tabonly | silent! only")
+    end,
+  },
 }

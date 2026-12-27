@@ -1450,7 +1450,8 @@ end
 ---blamed on the side it was removed from: the parent of the commit, the left
 ---side of the range, or HEAD.
 ---@param ctx kiln.Ctx
-function M.blame(ctx)
+---@param flags? string[] options of git blame; those of the blame it opens in by default
+function M.blame(ctx, flags)
   local view = ctx._view
   local repo = view.repo
   local blame = require("kiln.views.blame")
@@ -1461,7 +1462,7 @@ function M.blame(ctx)
     return
   end
   local side = (at.removed or at.deleted) and at.old or at.new
-  local target = { rev = side.rev, path = side.path } ---@type kiln.BlameTarget
+  local target = { rev = side.rev, path = side.path, flags = flags } ---@type kiln.BlameTarget
   local lnum = side.lnum ---@type integer|fun(): integer?|nil
   if side == at.new and place.is_worktree(side) then
     -- As <CR> opens it: the file in the worktree, at where the line is now.
@@ -1472,7 +1473,7 @@ function M.blame(ctx)
   elseif side.rev == "" then
     -- The line was removed from the index, where staged changes may have
     -- moved it from where it is in HEAD.
-    target = { rev = "HEAD", path = n.file.entry.orig_path or side.path }
+    target.rev, target.path = "HEAD", n.file.entry.orig_path or side.path
     lnum = side.lnum
       and function()
         local args = { "--cached", "--", target.path, side.path }

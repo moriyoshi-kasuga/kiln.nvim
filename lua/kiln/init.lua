@@ -63,6 +63,30 @@ local function relative(root, p)
   return (p:gsub("/$", ""))
 end
 
+---Run the action of the key `key` on the file under the cursor when the
+---current buffer is a view, which is no file itself.
+---@param repo kiln.Repo
+---@param opts kiln.OpenOpts
+---@param key string
+---@param action fun(ctx: kiln.Ctx, flags?: string[])
+---@return boolean in_view
+local function in_view(repo, opts, key, action)
+  local view = require("kiln.view").of_buf(vim.api.nvim_get_current_buf())
+  if not view or view.repo ~= repo then
+    return false
+  end
+  if opts.rev then
+    vim.notify(
+      ("kiln: in a view, %s takes no revision: it acts on the line under the cursor"):format(key),
+      vim.log.levels.ERROR
+    )
+    return true
+  end
+  local lnum = vim.fn.line(".")
+  action(view:ctx("n", lnum, lnum), opts.flags)
+  return true
+end
+
 ---@param opts? kiln.OpenOpts
 function M.open(opts)
   if not did_setup then
@@ -103,6 +127,9 @@ function M.open(opts)
       vim.notify("kiln: a revision cannot start with -: " .. opts.rev, vim.log.levels.ERROR)
       return
     end
+    if in_view(repo, opts, "diffsplit", require("kiln.actions").diff_split) then
+      return
+    end
     local name = vim.api.nvim_buf_get_name(0)
     local path = vim.bo.buftype == "" and name ~= "" and relative(root, name)
     if not path or path == "." or vim.startswith(path, "/") then
@@ -133,6 +160,9 @@ function M.open(opts)
     -- Beside a blame it goes to that blame, so in the blame it stays there.
     local here = require("kiln.view").of_buf(vim.api.nvim_get_current_buf())
     if here and here.name == "blame" then
+      return
+    end
+    if in_view(repo, opts, "blame", require("kiln.actions").blame) then
       return
     end
     -- A stage is no commit to blame the file at.

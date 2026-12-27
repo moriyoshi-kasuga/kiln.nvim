@@ -645,7 +645,7 @@ function M.open_file(repo, target, lnum, kind)
     local s = session_of_file_win(vim.api.nvim_get_current_win())
     if s then
       local shown = view_of(s, vim.api.nvim_win_get_buf(s.blame_win))
-      local flags = shown and shown.flags or {}
+      local flags = target.flags or shown and shown.flags or {}
       step(s, { buf = buf, path = target.path, rev = target.rev, label = label }, flags, lnum)
       return
     end
