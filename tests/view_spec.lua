@@ -649,4 +649,53 @@ return {
       vim.cmd("silent! only")
     end,
   },
+  {
+    "a line is followed from the log to the blame and the worktree, and CTRL-O leads back",
+    function()
+      local dir = h.repo(
+        "for i in a f z; do seq 1 20 > $i; done && git add . && git commit -qm c1 && git switch -qc side"
+          .. " && for i in a f z; do perl -pi -e 's/^12$/twelve/' $i; done && git commit -qam s1"
+          .. " && git switch -q main && echo x > other && git add other && git commit -qm c2"
+          .. " && git merge -q --no-edit side && perl -pi -e 's/^/new\\n/ if $. == 1' f"
+      )
+      vim.cmd.cd(dir)
+      vim.cmd("silent! only | silent! %bwipeout!")
+      local function press(pat, keys)
+        if pat then
+          local l = vim.fn.match(h.lines(), pat) + 1
+          assert(l > 0, pat .. " in\n" .. table.concat(h.lines(), "\n"))
+          vim.api.nvim_win_set_cursor(0, { l, 0 })
+        end
+        vim.cmd(('execute "normal %s"'):format(keys))
+        h.settle()
+      end
+      vim.cmd("Kiln log --all kind=replace")
+      h.settle()
+      local win = vim.api.nvim_get_current_win()
+      press(" s1$", ">")
+      press("^  M f$", ">")
+      press("^    +twelve$", "gl")
+      h.eq("Log: HEAD -- f", h.lines()[1])
+      press(" s1$", "\\<CR>")
+      assert(vim.api.nvim_get_current_line():find("^M f "), "the file of the log is open")
+      press("^  +twelve$", "ga")
+      h.eq("kilnblame", vim.bo.filetype)
+      h.eq(12, vim.fn.line("."))
+      press(nil, "gq")
+      press("^  +twelve$", "\\<S-CR>")
+      h.eq(dir .. "/f", vim.api.nvim_buf_get_name(0))
+      h.eq({ "twelve", 13 }, { vim.api.nvim_get_current_line(), vim.fn.line(".") })
+      h.eq("", vim.bo.buftype)
+      vim.api.nvim_set_current_win(win)
+      -- The file that was blamed was in this window too.
+      press(nil, "\\<C-o>")
+      h.eq({ "f", 12 }, { vim.b.kiln_path, vim.fn.line(".") })
+      press(nil, "\\<C-o>")
+      h.eq("Log: HEAD -- f", h.lines()[1])
+      assert(vim.api.nvim_get_current_line():find(" s1$"))
+      press(nil, "\\<C-o>")
+      h.eq({ "Log: --all", "    +twelve" }, { h.lines()[1], vim.api.nvim_get_current_line() })
+      vim.cmd("silent! only")
+    end,
+  },
 }
