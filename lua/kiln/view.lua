@@ -52,6 +52,7 @@ local ns = vim.api.nvim_create_namespace("kiln.view")
 ---@field stale? boolean the repository changed and the view has not drawn since
 ---@field next_cursor? fun(view: kiln.View): integer?, boolean? where the next drawing puts the
 ---  cursor, once, and whether to scroll to show the hunk there whole
+---@field expanding? { id: string, steps: integer, pick: function } the file `i` opened, until it is loaded
 ---@field refresh fun(self: kiln.View) re-fetch and redraw; implemented by each view
 ---@field build_lines fun(self: kiln.View): kiln.Line[] implemented by each view
 ---@field items fun(self: kiln.View, l1: integer, l2: integer, mode?: "n"|"v"): table[] implemented by each view

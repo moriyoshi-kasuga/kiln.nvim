@@ -312,56 +312,79 @@ local function is_stop(n)
   return is_file(n) or is_hunk(n)
 end
 
+---Whether what the open file on line `l` holds is drawn below it: its hunks,
+---a line such as "Binary file", or the files of a directory.
+---@param view kiln.View
+---@param l integer
+---@return boolean
+local function is_loaded(view, l)
+  local n, below = view.nodes[l], view.nodes[l + 1]
+  if not n or not below then
+    return false
+  elseif is_file(below) then
+    local dir = n.file and n.file.path
+    return dir ~= nil
+      and vim.endswith(dir, "/")
+      and below.file ~= nil
+      and vim.startswith(below.file.path, dir)
+  end
+  return file_key(below) == file_key(n) and not vim.endswith(below.id, ":loading")
+end
+
 ---Expand the file under the cursor and go to its first hunk, or go to the
----next file or hunk when it is open, as `i` does in fugitive. A file that
----opens without hunks, such as a binary file or an untracked directory, goes
----on to the next file or hunk.
+---next file or hunk when it is open, as `i` does in fugitive. A directory goes
+---to its first file, and a file without hunks keeps the cursor. Pressed again
+---while the file still loads, it goes on from there once the file is drawn.
 ---@param ctx kiln.Ctx
 function M.next_expand(ctx)
   local view = ctx._view
   local l = ctx.range[1]
   local n = view.nodes[l]
-  local key = n and is_file(n) and file_key(n)
-  local below = view.nodes[l + 1]
-  if key and not (below and not is_file(below) and file_key(below) == key) then
-    local deadline = vim.uv.now() + 3000
-    local dir = n.file and n.file.path and vim.endswith(n.file.path, "/") and n.file.path
-    local function pick(v)
-      local hit = v:find_line(function(m)
-        return is_hunk(m) and file_key(m) == key
-      end)
-      if hit then
-        return hit, true
-      end
-      local at = v:find_line(function(m)
-        return is_file(m) and file_key(m) == key
-      end)
-      local next = at and v.nodes[at + 1]
-      -- What the file holds is shown: a line of its own, such as "Binary
-      -- file", or the files of a directory.
-      local shown = next
-        and (
-          (not is_file(next) and file_key(next) == key)
-          or (dir and next.file and vim.startswith(next.file.path, dir))
-        )
-      if at and shown then
-        for i = at + 1, vim.api.nvim_buf_line_count(v.buf) do
-          local m = v.nodes[i]
-          if m and is_stop(m) then
-            return i, true
+  if n and is_file(n) then
+    local waiting = view.expanding
+    if
+      (view --[[@as table]]):opens(ctx._items[1])
+    then
+      local deadline = vim.uv.now() + 3000
+      local state = { id = n.id, steps = 1 }
+      function state.pick(v)
+        local at = v:find_line(function(m)
+          return m.id == n.id
+        end)
+        if at and is_loaded(v, at) then
+          v.expanding = nil
+          local steps = state.steps
+          if not is_stop(v.nodes[at + 1]) then
+            steps = steps - 1 -- no hunks: the first step is the file itself
           end
+          for i = at + 1, vim.api.nvim_buf_line_count(v.buf) do
+            if steps == 0 then
+              break
+            elseif v.nodes[i] and is_stop(v.nodes[i]) then
+              at, steps = i, steps - 1
+            end
+          end
+          return at, true
+        elseif at and vim.uv.now() < deadline then
+          -- Drawn again once it is loaded.
+          v.next_cursor = state.pick
+        else
+          v.expanding = nil
         end
-        return nil
       end
-      -- The diff of a commit loads after the file shows as open.
-      if vim.uv.now() < deadline then
-        v.next_cursor = pick
-      end
-      return nil
+      view.expanding = state
+      view.next_cursor = state.pick
+      call(ctx, "expand", ctx)
+      return
+    elseif
+      waiting
+      and waiting.id == n.id
+      and waiting.pick == view.next_cursor
+      and not is_loaded(view, l)
+    then
+      waiting.steps = waiting.steps + 1
+      return
     end
-    view.next_cursor = pick
-    call(ctx, "expand", ctx)
-    return
   end
   if view:jump(is_stop, 1, l) then
     view:show_hunk()

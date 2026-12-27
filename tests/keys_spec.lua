@@ -842,7 +842,33 @@ return {
     end,
   },
   {
-    "i on a file without hunks goes on to the next file or hunk",
+    "i on a file of a commit goes to its hunk, not to the next file while it loads",
+    function()
+      local dir = h.repo(
+        "echo a > a && echo b > b && git add . && git commit -qm c1"
+          .. " && echo a >> a && echo b >> b && git commit -qam c2"
+      )
+      for _, case in ipairs({ { "i", "^    @@" }, { "ii", "^  M b$" } }) do
+        vim.cmd("silent! only | silent! %bwipeout!")
+        open(dir, { view = "log" })
+        at(" c2$")
+        vim.cmd("normal >")
+        local a = at("^  M a$")
+        -- The second key comes while the diff still loads.
+        vim.cmd("normal " .. case[1])
+        h.settle()
+        assert(vim.fn.getline("."):find(case[2]), case[1] .. ": " .. vim.fn.getline("."))
+        assert(vim.fn.getline(a + 1):find("^    @@"), "a is open")
+        if case[1] == "i" then
+          h.eq(a + 1, vim.fn.line("."))
+          vim.cmd("normal i")
+          h.eq("  M b", vim.fn.getline("."))
+        end
+      end
+    end,
+  },
+  {
+    "i on a file without hunks opens it and stays, and on a directory goes to its first file",
     function()
       local dir = h.repo(
         "printf 'x\\000' > bin && echo z > z && git add . && git commit -qm c"
@@ -856,9 +882,10 @@ return {
       end, "first file of d/")
       at("^M bin$")
       vim.cmd("normal i")
-      h.wait(function()
-        return vim.fn.getline(".") == "M z"
-      end, "the file after bin")
+      h.settle()
+      h.eq({ "M bin", "  Binary file" }, vim.fn.getline(vim.fn.line("."), vim.fn.line(".") + 1))
+      vim.cmd("normal i")
+      h.eq("M z", vim.fn.getline("."))
     end,
   },
   {
