@@ -416,22 +416,28 @@ function Diff:parts(ctx)
 end
 
 ---Expand the file at `path` and put the cursor on its line `lnum` of the
----right side, once the view is drawn: the line the change added, or the hunk
----around it, or the file.
+---right side, once the view is drawn, or on line `removed` of the left side:
+---on the line itself, or the hunk around it, or the file. A path the range
+---does not change leaves the cursor where it is.
 ---@param path string
----@param lnum integer
-function Diff:focus(path, lnum)
+---@param lnum? integer
+---@param removed? integer
+function Diff:focus(path, lnum, removed)
   self.expanded[file_id(path)] = true
   self.next_cursor = function(view)
     local hunk, file
     for l, n in pairs(view.nodes) do
       if n.diff and n.diff.path == path then
         if n.hunk and n.index then
-          local first = n.hunk.lines[n.index]:sub(1, 1)
-          if first ~= "-" and parse.new_side_lnum(n.hunk, n.index) == lnum then
+          local minus = n.hunk.lines[n.index]:sub(1, 1) == "-"
+          if removed then
+            if minus and parse.old_side_lnum(n.hunk, n.index) == removed then
+              return l
+            end
+          elseif not minus and parse.new_side_lnum(n.hunk, n.index) == lnum then
             return l
           end
-        elseif n.hunk_header and n.hunk then
+        elseif lnum and n.hunk_header and n.hunk then
           local h = n.hunk --[[@as kiln.Hunk]]
           if lnum >= h.new_start and lnum < h.new_start + math.max(h.new_count, 1) then
             hunk = hunk or l

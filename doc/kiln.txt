@@ -260,7 +260,9 @@ The bracket keys below take a count, as the motions of Vim do, and all but
 `gd`		Open the diff view of what the branch under the cursor
 		added since it left HEAD (`HEAD...{branch}`), or of the
 		commit under the cursor or the selected commits together
-		(`{oldest}^..{newest}`).
+		(`{oldest}^..{newest}`). On a file of a commit, the file
+		is open there and the cursor on the same line. From a
+		log of one file, that file is open.
 `gD`		Open the diff view from the commit under the cursor (or
 		the oldest selected one) to HEAD, including that commit
 		(`{commit}^..HEAD`). Named after `gd`, it looks at the

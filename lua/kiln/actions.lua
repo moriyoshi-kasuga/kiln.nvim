@@ -516,14 +516,39 @@ function M.branch_view(ctx)
   })
 end
 
+---The file to show open in the diff view of a commit: the one under the
+---cursor, or the one a log is limited to.
+---@param ctx kiln.Ctx
+---@param right? string hash of the commit on the right side, whose lines are those under the cursor
+---@return { path: string, lnum?: integer, removed?: integer }?
+local function diff_focus(ctx, right)
+  local view = ctx._view
+  local n = view.nodes[ctx.range[1]]
+  local at = place.at(view, n)
+  if n and at and n.commit then
+    local same = n.commit.hash == right
+    return {
+      path = at.new.path,
+      lnum = same and at.new.lnum or nil,
+      removed = same and at.removed and at.old and at.old.lnum or nil,
+    }
+  end
+  if view.name == "log" then
+    local paths = (view --[[@as kiln.LogView]]).args.paths
+    return #paths == 1 and { path = paths[1] } or nil
+  end
+end
+
 ---@param ctx kiln.Ctx
 ---@param range string
-local function open_diff(ctx, range)
+---@param focus? { path: string, lnum?: integer, removed?: integer }
+local function open_diff(ctx, range, focus)
   require("kiln").open({
     view = "diff",
     root = ctx._view.repo.root,
     kind = ctx._kind or require("kiln.config").options.view_switch.kind,
     range = range,
+    focus = focus,
   })
 end
 
@@ -569,7 +594,8 @@ end
 
 ---Open the diff view: of what the branch under the cursor changed since it
 ---left HEAD (`HEAD...<branch>`); of the commit under the cursor or the
----selected commits together (`<oldest>^..<newest>`).
+---selected commits together (`<oldest>^..<newest>`), with the file under the
+---cursor open.
 ---@param ctx kiln.Ctx
 function M.diff_view(ctx)
   local b = branch_at(ctx)
@@ -581,7 +607,7 @@ function M.diff_view(ctx)
   if not list then
     return
   end
-  open_diff(ctx, list[#list].short .. "^.." .. list[1].short)
+  open_diff(ctx, list[#list].short .. "^.." .. list[1].short, diff_focus(ctx, list[1].hash))
 end
 
 ---Open the diff view from the commit under the cursor, or the oldest of the
@@ -592,7 +618,7 @@ function M.diff_view_to_head(ctx)
   if not list then
     return
   end
-  open_diff(ctx, list[#list].short .. "^..HEAD")
+  open_diff(ctx, list[#list].short .. "^..HEAD", diff_focus(ctx))
 end
 
 -- Lines that stand for a commit as a whole, which <CR> opens as a diff.

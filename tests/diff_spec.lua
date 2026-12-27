@@ -336,4 +336,68 @@ return {
       h.eq(" M f\n", h.sh(dir, "git status --porcelain"))
     end,
   },
+  {
+    "gd from a file shows it open in the diff view, at the same line",
+    function()
+      local dir = h.repo(
+        "seq 1 60 > a && seq 1 60 > f && seq 1 60 > z && echo x > gone && git add . && git commit -qm c1"
+          .. " && for i in a f z; do perl -pi -e 's/^5$/five/; s/^50$/fifty/' $i; done"
+          .. " && git rm -q gone && git commit -qam c2"
+          .. " && perl -pi -e 's/^/new\\n/ if $. == 1' f && git commit -qam c3"
+      )
+      vim.cmd.cd(dir)
+      local function press(pat, keys)
+        local l = vim.fn.match(h.lines(), pat) + 1
+        assert(l > 0, pat .. " in\n" .. table.concat(h.lines(), "\n"))
+        vim.api.nvim_win_set_cursor(0, { l, 0 })
+        vim.cmd(('execute "normal %s"'):format(keys))
+        h.settle()
+      end
+      ---The file the cursor is in and the cursor line, after opening the log
+      ---`cmd` and pressing the keys on the lines matching each pattern.
+      local function from(cmd, steps)
+        vim.cmd("silent! %bwipeout!")
+        vim.cmd("Kiln " .. cmd .. " kind=replace")
+        h.settle()
+        for _, s in ipairs(steps) do
+          press(s[1], s[2])
+        end
+        h.eq("kilndiff", vim.bo.filetype)
+        local n =
+          require("kiln.view").of_buf(vim.api.nvim_get_current_buf()).nodes[vim.fn.line(".")]
+        return { n.diff and n.diff.path or "", vim.api.nvim_get_current_line() }
+      end
+      local c2, f = { " c2$", ">" }, { "^  M f$", ">" }
+      h.eq({ "f", "  +fifty" }, from("log", { c2, f, { "^    +fifty$", "gd" } }))
+      h.eq({ "f", "  -50" }, from("log", { c2, f, { "^    -50$", "gd" } }))
+      h.eq({ "f", "   48" }, from("log", { c2, f, { "^     48$", "gd" } }))
+      h.eq("f", from("log", { c2, { "^  M f$", "gd" } })[1])
+      h.eq({ "gone", "  -x" }, from("log", { c2, { "^  D gone$", ">" }, { "^    -x$", "gd" } }))
+      -- To HEAD, where the line may be another one: the file.
+      local to_head = from("log", { c2, f, { "^    +fifty$", "gD" } })
+      h.eq("f", to_head[1])
+      assert(to_head[2]:find("^M f "), to_head[2])
+      assert(vim.list_contains(h.lines(), "  +fifty"), "open")
+      -- The commit of a log of one file.
+      vim.cmd("silent! %bwipeout!")
+      require("kiln").open({ view = "log", kind = "replace", paths = { "f" } })
+      h.settle()
+      press(" c2$", "\\<CR>")
+      assert(vim.api.nvim_get_current_line():find("^M f "), vim.api.nvim_get_current_line())
+      assert(vim.list_contains(h.lines(), "  +fifty"), "open")
+      -- A path that is no file of the range, and a log of every file.
+      vim.cmd("silent! %bwipeout!")
+      require("kiln").open({ view = "log", kind = "replace", paths = { "." } })
+      h.settle()
+      press(" c2$", "\\<CR>")
+      h.eq(1, vim.fn.line("."))
+      h.eq(
+        { "", "Diff: " },
+        (function()
+          local got = from("log", { { " c2$", "\\<CR>" } })
+          return { got[1], got[2]:sub(1, 6) }
+        end)()
+      )
+    end,
+  },
 }
