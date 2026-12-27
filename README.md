@@ -139,6 +139,7 @@ The main keys:
 | `gs` `gl` `gb` `gd` | Status, log, branch and diff views |
 | `gL` | Log of HEAD, whatever is under the cursor |
 | `ga` | Open the file under the cursor with its blame beside it |
+| `gi` | Ignore the untracked file under the cursor |
 | `R` | Refresh the view, for changes it did not see |
 | `.` | Start `:Kiln git` with the files or commits under the cursor |
 | `g?` | Every key of the view |

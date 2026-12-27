@@ -48,6 +48,8 @@ return {
   yank_rev = "Copy the hash of the commit, or the name of the branch",
   yank_rev_head = "Copy the hash of HEAD",
   yank_path = "Copy the path of the file",
+  ignore = "Ignore the untracked file: add it to .git/info/exclude, or to .gitignore [count]",
+  ignore_edit = "Open .git/info/exclude, or .gitignore [count]",
   git_cmdline = "Start :Kiln git on the command line with the files, commits or branches",
   commit = "Commit",
   commit_verbose = "Commit with the diff in the message buffer",

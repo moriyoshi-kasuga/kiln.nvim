@@ -289,6 +289,15 @@ The bracket keys below take a count, as the motions of Vim do, and all but
 		as `-` blames again. Named after `git annotate`, since
 		`gb` opens the branch view; the |ga| of Vim is taken.
 		The blame view leaves `ga` to Vim.
+`gi`		Ignore the untracked files under the cursor or selected:
+		open `.git/info/exclude`, where git reads the patterns of
+		this clone only, with a line for each added at its end.
+		With a count, as in `1gi`, open the `.gitignore` at the
+		root instead. The lines are not written: look at them, and
+		|:w| makes git ignore the files. The file opens in a
+		window as `<CR>` opens one (|kiln-config-open_file|).
+`gI`		Open the same file, whatever is under the cursor, and add
+		nothing. In fugitive, `gI` adds and `gi` only opens.
 `.`		Start `:Kiln git` on the command line with the files
 		under the cursor or selected, else the commits (a stash
 		entry as `stash@{n}`), else the branches. The cursor
@@ -1281,7 +1290,7 @@ of commits, and `cherry_pick` and `revert` also apply files, hunks and lines.
 	`open_float`  `open_previous`  `open_worktree`
 	`status_view`  `log_view`  `log_view_head`  `branch_view`  `diff_view`
 	`diff_view_to_head`  `output`  `log_search`  `blame`  `reblame`
-	`refresh`  `close`  `help`
+	`ignore`  `ignore_edit`  `refresh`  `close`  `help`
 	`yank_rev`  `yank_rev_head`  `yank_path`  `diff_split`  `git_cmdline`
 	`commit`  `commit_verbose`  `amend`  `amend_no_edit`  `reword_head`
 	`commit_fixup`  `commit_squash`  `instant_fixup`  `instant_squash`
@@ -1535,6 +1544,7 @@ some keys of fugitive have another key in kiln: >
 	X			x
 	-			s and u
 	U			u on the Staged heading
+	gI  gi			gi  gI
 	cvc			cv
 	cF  cS			ci  cq
 	cW			rw

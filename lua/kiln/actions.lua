@@ -1355,6 +1355,21 @@ function M.yank_path(ctx)
   ui.notify("copied " .. path)
 end
 
+---Open the exclude file of the repository with the untracked files under the
+---cursor or selected added to it, not written yet; with a count, the
+---.gitignore at the root.
+---@param ctx kiln.Ctx
+function M.ignore(ctx)
+  require("kiln.ignore").add(ctx)
+end
+
+---Open the exclude file of the repository, or with a count the .gitignore at
+---the root, whatever is under the cursor.
+---@param ctx kiln.Ctx
+function M.ignore_edit(ctx)
+  require("kiln.ignore").edit(ctx)
+end
+
 ---`arg` quoted for `:Kiln git` when it holds anything but the characters of
 ---ordinary paths and revisions.
 ---@param arg string

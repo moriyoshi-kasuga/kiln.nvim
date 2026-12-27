@@ -143,6 +143,10 @@ local common = {
   ["gd"] = "diff_view",
   ["gD"] = "diff_view_to_head",
   ["go"] = { "output", mode = "n" },
+  -- The other way round than in fugitive: uppercase does not look at the
+  -- cursor.
+  ["gi"] = "ignore",
+  ["gI"] = { "ignore_edit", mode = "n" },
   -- ga as git annotate: gb is the branch view. The ga of Vim, which shows
   -- the code of a character, has little use in a view.
   ["ga"] = { "blame", mode = "n" },
