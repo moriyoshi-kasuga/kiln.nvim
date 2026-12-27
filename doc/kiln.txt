@@ -232,6 +232,15 @@ The bracket keys below take a count, as the motions of Vim do, and all but
 		Other actions open the same in other kinds of windows. They
 		have no default keys, so that the keys of Vim keep
 		their meaning; see |kiln-open-mappings| to map them.
+`<S-CR>`		Open the file under the cursor as it is in the worktree
+		now, to edit it, where `<CR>` opens it as it was in the
+		commit. The cursor goes to where the line is now, or to
+		what replaced it when it was changed or removed since. A
+		file renamed since opens under its new name. In the
+		blame view, the file opens on the right.
+		Some terminals send `<S-CR>` as `<CR>`, which opens the
+		file of the commit then: map another key to
+		`open_worktree` there (|kiln-open-mappings|).
 `gs`  `gl`  `gb`
 		Open the status, log or branch view of the same
 		repository, in place of the current one by default
@@ -1262,7 +1271,7 @@ of commits, and `cherry_pick` and `revert` also apply files, hunks and lines.
 	`jump_untracked`  `jump_unstaged`  `jump_staged`  `jump_unpushed`
 	`jump_unpulled`
 	`open`  `open_replace`  `open_split`  `open_vsplit`  `open_tab`
-	`open_float`  `open_previous`
+	`open_float`  `open_previous`  `open_worktree`
 	`status_view`  `log_view`  `log_view_head`  `branch_view`  `diff_view`
 	`diff_view_to_head`  `output`  `log_search`  `blame`  `reblame`
 	`refresh`  `close`  `help`
@@ -1311,6 +1320,9 @@ no key away from Vim: >lua
 	  ["<C-w>f"] = "open_split",
 	  ["<C-w>gf"] = "open_tab",
 	}
+<
+To open the file as it is now where the terminal does not send `<S-CR>`: >lua
+	common = { ["gF"] = "open_worktree" }
 <
 To toggle with `<Tab>`, which takes |CTRL-I| from the jump list in most
 terminals: >lua

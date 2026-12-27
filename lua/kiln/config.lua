@@ -134,6 +134,8 @@ local common = {
   ["*"] = { "search_counterpart", mode = "n" },
   ["#"] = { "search_counterpart_back", mode = "n" },
   ["<CR>"] = "open",
+  -- Not gf, which opens the path under the cursor in Vim.
+  ["<S-CR>"] = "open_worktree",
   ["gs"] = "status_view",
   ["gl"] = "log_view",
   ["gL"] = "log_view_head",

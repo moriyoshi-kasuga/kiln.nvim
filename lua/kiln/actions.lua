@@ -634,6 +634,13 @@ M.open_tab = open_in("tab")
 M.open_float = open_in("float")
 M.open_previous = open_in("previous")
 
+---Open the file under the cursor as it is in the worktree now, at the line
+---under the cursor, whatever version of it the view lists.
+---@param ctx kiln.Ctx
+function M.open_worktree(ctx)
+  place.open_worktree(ctx)
+end
+
 ---Blame the file as it was before the change of the line under the cursor,
 ---in the blame view.
 ---@param ctx kiln.Ctx

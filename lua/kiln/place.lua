@@ -146,4 +146,66 @@ function M.open(ctx)
   end)
 end
 
+---Where the file of `place` and its line are in the worktree now, also when it
+---was renamed since; nil when it is not there. Inside kiln.async.run.
+---@param repo kiln.Repo
+---@param place kiln.Place
+---@return string? path, integer? lnum
+local function now(repo, place)
+  if vim.uv.fs_lstat(vim.fs.joinpath(repo.root, place.path)) then
+    return place.path, M.worktree_lnum(repo, place)
+  end
+  if not place.rev or place.rev == "" then
+    return nil
+  end
+  -- The whole tree has to be compared: limited to its path, the file would
+  -- be a deleted one.
+  local res = repo:git(
+    { "diff", "--find-renames", "--diff-filter=R", "--name-status", "-z", place.rev },
+    { read = true }
+  )
+  for old, new in res.stdout:gmatch("R%d*%z(%Z+)%z(%Z+)%z") do
+    if old == place.path then
+      return new, M.worktree_lnum(repo, place, new)
+    end
+  end
+end
+
+---Open the file under the cursor as it is in the worktree now, at where the
+---line under the cursor is there: where what replaced it is, when it changed
+---or was removed since.
+---@param ctx kiln.Ctx
+function M.open_worktree(ctx)
+  local view = ctx._view
+  local ui = require("kiln.ui")
+  local n = view.nodes[ctx.range[1]]
+  local place, win ---@type kiln.Place?, integer?
+  if n and view.name == "blame" then
+    -- The line beside it, in the file the blame is of.
+    local bv = view --[[@as kiln.BlameView]]
+    place = { rev = bv.rev, path = bv.path, lnum = ctx.range[1] }
+    win = bv:file_win()
+  else
+    local at = M.at(view, n)
+    place = at and (at.deleted and at.old or at.new)
+  end
+  if not place then
+    ui.notify("no file under the cursor")
+    return
+  end
+  local origin, kind = view.origin_win, ctx._kind
+  require("kiln.async").run(function()
+    local path, lnum = now(view.repo, place)
+    if not path then
+      ui.notify(place.path .. " is not in the worktree")
+      return
+    end
+    if win and vim.api.nvim_win_is_valid(win) then
+      -- What the blame opens takes the place of the file beside it.
+      origin, kind = win, "replace"
+    end
+    ui.open_target({ path = vim.fs.joinpath(view.repo.root, path), lnum = lnum }, origin, kind)
+  end)
+end
+
 return M

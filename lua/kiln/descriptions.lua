@@ -41,6 +41,7 @@ return {
   open_tab = "Open what is under the cursor in a new tab",
   open_float = "Open what is under the cursor in a floating window",
   open_previous = "Open what is under the cursor in the window worked in before",
+  open_worktree = "Open the file under the cursor as it is now, at the same line",
   refresh = "Refresh the view",
   close = "Close the view",
   help = "Show the mappings",

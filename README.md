@@ -125,6 +125,7 @@ The main keys:
 | `s` `u` `x` | Stage, unstage, discard. On a commit, `u` and `x` take changes out of it |
 | `>` `<` `=` | Show, hide, toggle the files of a commit or the diff of a file |
 | `<CR>` | Open what is under the cursor |
+| `<S-CR>` | Open the file as it is now, at the same line |
 | `cc` `ca` `ce` `cw` | Commit, amend, amend keeping the message, reword HEAD |
 | `cf` `cs` `ci` `cq` | Create a `fixup!` or `squash!` commit for a commit, or fold the staged changes into it now as a fixup or a squash |
 | `cp` `cr` | Cherry-pick, revert the commits under the cursor or selected |
