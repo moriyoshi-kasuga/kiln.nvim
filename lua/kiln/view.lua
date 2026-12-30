@@ -1,5 +1,6 @@
 -- Shared drawing core: a view always redraws its whole buffer from state.
 local config = require("kiln.config")
+local parse = require("kiln.parse")
 local ui = require("kiln.ui")
 
 local ns = vim.api.nvim_create_namespace("kiln.view")
@@ -317,6 +318,39 @@ function View:jump(pred, dir, from, count)
   end
   vim.api.nvim_win_set_cursor(win, { found, 0 })
   return true
+end
+
+---The line that shows a line of a file in the diff of that file: the line
+---`lnum` of its new side, or `removed` of its old one, else the hunk around
+---it, else the first line of the file.
+---@param is_of fun(node: kiln.Node): boolean whether a line is of the file
+---@param lnum? integer
+---@param removed? integer
+---@return integer?
+function View:diff_line(is_of, lnum, removed)
+  local hunk, file
+  for l = 1, vim.api.nvim_buf_line_count(self.buf) do
+    local n = self.nodes[l]
+    if n and is_of(n) then
+      file = file or l
+      local h = n.hunk
+      if h and n.index then
+        local minus = h.lines[n.index]:sub(1, 1) == "-"
+        if removed then
+          if minus and parse.old_side_lnum(h, n.index) == removed then
+            return l
+          end
+        elseif not minus and parse.new_side_lnum(h, n.index) == lnum then
+          return l
+        end
+      elseif h and lnum then
+        if lnum >= h.new_start and lnum < h.new_start + math.max(h.new_count, 1) then
+          hunk = hunk or l
+        end
+      end
+    end
+  end
+  return hunk or file
 end
 
 ---What each line is matched by between two drawings: its node, or its text

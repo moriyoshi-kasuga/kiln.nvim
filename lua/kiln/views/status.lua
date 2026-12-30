@@ -801,18 +801,29 @@ end
 
 ---@class kiln.StatusFocus
 ---@field path string relative to the root
+---@field section? "unstaged"|"staged" with `lnum`, where the change of that line is
+---@field lnum? integer line in the worktree, or in the index for a staged change
 
 -- Where a file listed in several sections is looked for first: where there
 -- is something left to do with it.
 local FOCUS_ORDER = { "unmerged", "unstaged", "untracked", "staged" }
 
----Put the cursor on the file of `focus` once the view is drawn. It stays
----when it is on that file already, such as on the hunk the file was opened
----from, and when the file has no changes.
+---Put the cursor on the file of `focus` once the view is drawn, or on a line
+---of its diff. Without a line, it stays when it is on that file already, such
+---as on the hunk the file was opened from, and when the file has no changes.
 ---@param focus kiln.StatusFocus
 function Status:focus(focus)
-  local path = focus.path
+  local path, lnum = focus.path, focus.lnum
+  if lnum then
+    self.expanded[file_id(focus.section, path)] = true
+  end
   self.next_cursor = function(view, old)
+    if lnum then
+      return view:diff_line(function(n)
+        return n.section == focus.section and n.file ~= nil and n.file.path == path
+      end, lnum),
+        true
+    end
     if old and not old.commit and old.file and old.file.path == path then
       local same = view:find_line(function(n)
         return n.id == old.id

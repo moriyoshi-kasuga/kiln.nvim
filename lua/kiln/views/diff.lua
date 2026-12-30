@@ -427,32 +427,12 @@ end
 ---range does not change leaves the cursor where it is.
 ---@param focus kiln.DiffFocus
 function Diff:focus(focus)
-  local path, lnum, removed = focus.path, focus.lnum, focus.removed
-  self.expanded[file_id(path)] = true
+  self.expanded[file_id(focus.path)] = true
   self.next_cursor = function(view)
-    local hunk, file
-    for l, n in pairs(view.nodes) do
-      if n.diff and n.diff.path == path then
-        if n.hunk and n.index then
-          local minus = n.hunk.lines[n.index]:sub(1, 1) == "-"
-          if removed then
-            if minus and parse.old_side_lnum(n.hunk, n.index) == removed then
-              return l, true
-            end
-          elseif not minus and parse.new_side_lnum(n.hunk, n.index) == lnum then
-            return l, true
-          end
-        elseif lnum and n.hunk_header and n.hunk then
-          local h = n.hunk --[[@as kiln.Hunk]]
-          if lnum >= h.new_start and lnum < h.new_start + math.max(h.new_count, 1) then
-            hunk = hunk or l
-          end
-        elseif n.kind == "range_file" then
-          file = l
-        end
-      end
-    end
-    return hunk or file, true
+    return view:diff_line(function(n)
+      return n.diff ~= nil and n.diff.path == focus.path
+    end, focus.lnum, focus.removed),
+      true
   end
 end
 

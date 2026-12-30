@@ -388,6 +388,89 @@ return {
     end,
   },
   {
+    "<CR> and dv on a line not committed yet go to its change in the status view",
+    function()
+      -- Line 2 is staged and line 6 is not; a line added at the top, not
+      -- staged, puts the lines of the index one above those of the worktree.
+      -- The file has another name in HEAD.
+      local dir = h.repo([[
+seq 9 > old && git add old && git commit -qm c && git mv old f
+perl -pi -e 's/^2$/two/' f && git add f && perl -pi -e 's/^6$/six/; s/^1$/0\n1/' f]])
+      local function press(lnum, keys)
+        local file_win = blame(dir, "f")
+        vim.api.nvim_win_set_cursor(0, { lnum, 0 })
+        h.eq("Not committed yet", vim.api.nvim_get_current_line())
+        vim.cmd("normal " .. vim.keycode(keys))
+        h.settle()
+        return file_win
+      end
+      local function section()
+        local view = require("kiln.view").of_buf(vim.api.nvim_get_current_buf())
+        return view.nodes[vim.fn.line(".")].section
+      end
+      for lnum, expected in pairs({ [7] = { "  +six", "unstaged" }, [3] = { "  +two", "staged" } }) do
+        local file_win = press(lnum, "<CR>")
+        h.eq(file_win, vim.api.nvim_get_current_win())
+        h.eq("kilnstatus", vim.bo.filetype)
+        h.eq(expected, { vim.api.nvim_get_current_line(), section() })
+        vim.cmd([[execute "normal \<C-o>"]])
+        h.eq("f", vim.fn.expand("%:t"))
+      end
+      local function sides()
+        return vim.tbl_map(function(w)
+          return vim.api.nvim_buf_get_name(buf_of(w)):match("[^/]*$")
+        end, vim.api.nvim_tabpage_list_wins(0))
+      end
+      press(7, "dv")
+      h.eq({ "index:f", "f" }, sides())
+      h.eq({ "six", 7 }, { vim.api.nvim_get_current_line(), vim.fn.line(".") })
+      vim.cmd("tabclose")
+      press(3, "dv")
+      h.eq({ "HEAD:old", "index:f" }, sides())
+      h.eq({ "two", 2 }, { vim.api.nvim_get_current_line(), vim.fn.line(".") })
+      vim.cmd("tabclose")
+      -- The status has nothing of what is not written, which dv shows.
+      fresh(dir)
+      vim.cmd.edit("f")
+      vim.api.nvim_buf_set_lines(0, -1, -1, false, { "10" })
+      local msgs, restore = h.capture_notify()
+      press(11, "<CR>")
+      restore()
+      h.eq("kilnblame", vim.bo.filetype)
+      h.eq({ "kiln: write f first: the status shows the file as written" }, msgs)
+      vim.cmd("normal dv")
+      h.settle()
+      h.eq({ "index:f", "f" }, sides())
+      h.eq("10", vim.api.nvim_get_current_line())
+      vim.cmd("tabclose")
+    end,
+  },
+  {
+    "<CR> and dv on a line of a file with conflicts go to its conflict",
+    function()
+      local dir = h.repo([[
+seq 5 > f && git add f && git commit -qm base && git switch -qc other
+perl -pi -e 's/^3$/theirs/' f && git commit -qam other && git switch -q main
+perl -pi -e 's/^3$/ours/' f && git commit -qam ours
+git merge -q other >/dev/null 2>&1 || true]])
+      blame(dir, "f")
+      local l = 0
+      for i, text in ipairs(h.lines()) do
+        l = l == 0 and text == "Not committed yet" and i or l
+      end
+      vim.api.nvim_win_set_cursor(0, { l, 0 })
+      vim.api.nvim_exec_autocmds("CursorMoved", {})
+      vim.cmd("normal dv")
+      h.settle()
+      h.eq(3, #vim.api.nvim_tabpage_list_wins(0))
+      vim.cmd("tabclose")
+      vim.cmd("normal " .. vim.keycode("<CR>"))
+      h.settle()
+      h.eq("kilnstatus", vim.bo.filetype)
+      h.eq("U f", vim.api.nvim_get_current_line())
+    end,
+  },
+  {
     "gl opens the log of the file up to the commit of the line, on the right",
     function()
       local dir = h.repo(HISTORY)

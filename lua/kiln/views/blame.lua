@@ -842,7 +842,8 @@ function Blame:file_win()
 end
 
 ---Open the diff view of the commit of the line under the cursor on the
----right, at the line in its diff.
+---right, at the line in its diff; for a line not committed yet, the status
+---view, at the line in the diff there.
 ---@param ctx kiln.Ctx
 function Blame:open(ctx)
   local n = self.nodes[ctx.range[1]]
@@ -851,7 +852,23 @@ function Blame:open(ctx)
   end
   local c = n.commit
   if not c then
-    ui.notify("not committed yet")
+    if vim.bo[self.file_buf].modified then
+      ui.notify(("write %s first: the status shows the file as written"):format(self.path))
+      return
+    end
+    local win = vim.api.nvim_get_current_win()
+    async.run(function()
+      local section, lnum = self:change_at(n.orig)
+      if not vim.api.nvim_win_is_valid(win) then
+        return
+      end
+      vim.api.nvim_set_current_win(win)
+      require("kiln").open({
+        view = "status",
+        root = self.repo.root,
+        focus = { path = self.path, section = section, lnum = section and lnum },
+      })
+    end)
     return
   end
   require("kiln").open({
@@ -889,6 +906,59 @@ local function before_change(repo, args, lnum)
   return parse.map_lnum(back, lnum)
 end
 M.before_change = before_change
+
+---Where the change of a line not committed yet is: staged, or else in the
+---worktree, which includes what is not written yet. Nil when it is in
+---neither, as in a file with conflicts. Inside kiln.async.run.
+---@param lnum integer line of the file as the buffer holds it
+---@return "unstaged"|"staged"|nil section, integer lnum its line there
+function Blame:change_at(lnum)
+  if vim.bo[self.file_buf].modified then
+    return "unstaged", lnum
+  end
+  ---Whether `git diff {args}` adds line `l`.
+  local function adds(args, l)
+    local diff = vim.list_extend({ "diff" }, git.DIFF_FLAGS)
+    vim.list_extend(vim.list_extend(diff, { "-U0" }), args)
+    vim.list_extend(diff, { "--", self.path })
+    local res = self.repo:git(diff, { read = true, diff = true })
+    local file = res.code == 0 and parse.diff(res.stdout)[1]
+    for _, h in ipairs(file and file.hunks or {}) do
+      if l >= h.new_start and l < h.new_start + h.new_count then
+        return true
+      end
+    end
+    return false
+  end
+  if adds({}, lnum) then
+    return "unstaged", lnum
+  end
+  local staged = before_change(self.repo, { "--", self.path }, lnum)
+  if adds({ "--cached" }, staged) then
+    return "staged", staged
+  end
+  return nil, lnum
+end
+
+---Show the sides of the change of a line not committed yet, as `dv` does on
+---it in the status view.
+---@param n kiln.Node
+function Blame:diff_split(n)
+  local diffsplit = require("kiln.diffsplit")
+  async.run(function()
+    local section, lnum = self:change_at(n.orig)
+    local index = { rev = "", label = "index", path = self.path }
+    if section == "unstaged" then
+      diffsplit.open(self.repo, index, { worktree = true, path = self.path }, lnum)
+    elseif section == "staged" then
+      -- Renamed in the index, the file has its old name in HEAD.
+      local path = n.previous and n.previous.path or self.path
+      diffsplit.open(self.repo, { rev = "HEAD", path = path }, index, lnum)
+    else
+      diffsplit.open_file(self.repo, self.path)
+    end
+  end)
+end
 
 ---Blame the file again as it was before the change of the line under the
 ---cursor, in a buffer of its own in the same window, with that file on the

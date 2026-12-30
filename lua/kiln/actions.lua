@@ -1492,6 +1492,10 @@ function M.diff_split(ctx)
   local view = ctx._view
   local n = view.nodes[ctx.range[1]]
   local at = place.at(view, n)
+  if n and n.kind == "blame" and not n.commit then
+    (view --[[@as kiln.BlameView]]):diff_split(n)
+    return
+  end
   if not n or not at then
     ui.notify("no file under the cursor")
     return

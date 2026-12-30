@@ -514,7 +514,10 @@ together.
 		the line shows the same commit again and takes a second
 		step to go past it.
 `<CR>`		Open the diff view of the commit of the line, with the
-		file expanded and the cursor on the line.
+		file expanded and the cursor on the line. A line not
+		committed yet opens the status view instead, at its line
+		in the diff there: under Unstaged, or under Staged when it
+		is staged. `dv` on it shows the same two sides as there.
 `gq`		Close the blame. When the right shows a file the blame
 		opened, the file it showed before comes back. A blame
 		that `ga` opened closes with its file: the window or tab
