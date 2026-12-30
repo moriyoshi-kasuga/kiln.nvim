@@ -120,9 +120,18 @@ function Diff:refresh()
         base = { hash = hash, short = vim.trim(short.stdout) }
       end
     end
+    -- The change of one commit is read with its message, which says why.
+    local described ---@type string?
+    if #list == 1 then
+      local c = list[1]
+      if self.details[c.hash] or commits.load_detail(self, c, true) then
+        described = c.hash
+      end
+    end
     if gen ~= self.generation or not self:valid() then
       return
     end
+    self.described = described
     self.base = base
     self.left = left
     self.listed = { revs = { listed } }

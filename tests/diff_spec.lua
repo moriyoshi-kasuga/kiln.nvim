@@ -99,19 +99,20 @@ return {
       assert(lines[1]:find("^Diff: HEAD%.%.%.topic  %(base %x+%)$"), lines[1])
       h.eq("Commits (1)", lines[3])
       assert(lines[4]:find(" t1$"), lines[4])
+      assert(lines[5]:find("^  Author:  t "), lines[5])
       -- m1 is only on main, so m is not part of the range.
       -- Files tell how many lines they add and remove; a pure rename none.
-      assert(lines[7]:find("^M f +%+1 %-1$"), lines[7])
-      h.eq("R new (from old)", lines[8])
-      vim.api.nvim_win_set_cursor(0, { 7, 0 })
+      assert(lines[8]:find("^M f +%+1 %-1$"), lines[8])
+      h.eq("R new (from old)", lines[9])
+      vim.api.nvim_win_set_cursor(0, { 8, 0 })
       vim.cmd("normal >")
       lines = h.lines()
-      h.eq("  -3", lines[11])
-      h.eq("  +three", lines[12])
+      h.eq("  -3", lines[12])
+      h.eq("  +three", lines[13])
       vim.cmd("normal ]/")
-      h.eq(13, vim.fn.line("."))
+      h.eq(14, vim.fn.line("."))
       -- <CR> on +three opens topic's f at line 3.
-      vim.api.nvim_win_set_cursor(0, { 12, 0 })
+      vim.api.nvim_win_set_cursor(0, { 13, 0 })
       vim.api.nvim_feedkeys(vim.keycode("<CR>"), "mx", false)
       h.wait(function()
         return vim.b.kiln_path == "f"
@@ -232,6 +233,53 @@ return {
         restore()
         assert(msgs[1] and msgs[1]:find("no commit under the cursor"), key)
       end
+    end,
+  },
+  {
+    "the only commit of a range shows its author and message, and its files once expanded",
+    function()
+      local dir = h.repo([[
+d=2024-01-02T03:04:05Z
+c() { GIT_AUTHOR_DATE=$d GIT_COMMITTER_DATE=$d git commit -q --allow-empty "$@"; }
+c -m c1 && echo a > a && git add a && c -m c2 -m 'Why it is so.' -m 'And more.' && c -m c3]])
+      open(dir, { view = "diff", range = "HEAD~2..HEAD~" })
+      at("^A a ")
+      local short = vim.trim(h.sh(dir, "git rev-parse --short HEAD~"))
+      local commit = {
+        "Commits (1)",
+        short .. " c2",
+        "  Author:  t <t@example.invalid>  2024-01-02 03:04",
+        "  ",
+        "  Why it is so.",
+        "  ",
+        "  And more.",
+      }
+      ---The lines from the heading of the commits to the end of their section.
+      local function section()
+        local lines = h.lines()
+        local first = vim.fn.match(lines, "^Commits")
+        return vim.list_slice(lines, first + 1, vim.fn.match(lines, "^Files") - 1)
+      end
+      local function trimmed(lines)
+        return vim.tbl_map(function(l)
+          return (l:gsub("%s+$", ""))
+        end, lines)
+      end
+      h.eq(trimmed(commit), trimmed(section()))
+      at(" c2$")
+      vim.cmd("normal =")
+      h.settle()
+      h.eq(trimmed(vim.list_extend(vim.list_slice(commit), { "", "  A a" })), trimmed(section()))
+      vim.cmd("normal =")
+      h.eq(trimmed(commit), trimmed(section()))
+      -- The lines of the message stand for the commit.
+      at("Why it is so")
+      vim.cmd("normal yc")
+      h.eq(vim.trim(h.sh(dir, "git rev-parse HEAD~")), vim.fn.getreg(vim.v.register))
+      -- Of several commits, each shows its own once expanded.
+      open(dir, { view = "diff", range = "HEAD~2..HEAD" })
+      at("^A a ")
+      h.eq({ "Commits (2)", h.lines()[4], short .. " c2" }, section())
     end,
   },
   {

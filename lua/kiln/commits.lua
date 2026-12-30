@@ -13,6 +13,7 @@ local ui = require("kiln.ui")
 ---@field details table<string, kiln.CommitDetail>
 ---@field diffs table<string, kiln.FileDiff|false> keyed by "hash:path"
 ---@field carried? table<string, true> commits M.carry() moved what is expanded to, not loaded yet
+---@field described? string hash of a commit whose author and message show while it is closed too
 
 ---@class kiln.CommitItem
 ---@field kind "commit"|"commit_file"
@@ -75,7 +76,8 @@ function M.add_lines(owner, lines, c, extra, format, indent)
     chunks, virt = commit_line(c)
   end
   add(chunks, { kind = "commit", id = cid, commit = c }, virt)
-  if not owner.expanded[cid] then
+  local open = owner.expanded[cid]
+  if not open and owner.described ~= c.hash then
     return
   end
   local d = owner.details[c.hash]
@@ -99,6 +101,9 @@ function M.add_lines(owner, lines, c, extra, format, indent)
     for i, b in ipairs(d.body) do
       meta({ { "  " .. b } }, "body" .. i)
     end
+  end
+  if not open then
+    return
   end
   meta({}, "files-gap")
   for _, f in ipairs(d.files) do
@@ -226,7 +231,7 @@ end
 ---@param c { hash: string }
 ---@param quiet? boolean say nothing when it fails
 ---@return boolean loaded
-local function load_detail(owner, c, quiet)
+function M.load_detail(owner, c, quiet)
   local res = owner.repo:git({
     "show",
     "--no-show-signature",
@@ -279,7 +284,7 @@ function M.load_carried(owner)
     if hash and carried[hash] then
       local c = { hash = hash }
       local d = owner.details[hash]
-      if not d and load_detail(owner, c, true) then
+      if not d and M.load_detail(owner, c, true) then
         d = owner.details[hash]
       end
       local f = path
@@ -338,7 +343,7 @@ function M.expand(owner, items)
       owner.expanded[commit_id(item.hash)] = true
       if not owner.details[item.hash] then
         table.insert(todo, function()
-          load_detail(owner, item.commit)
+          M.load_detail(owner, item.commit)
         end)
       end
     else

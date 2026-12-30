@@ -10,6 +10,8 @@
 |1bcbad8 (feature) Add the feature
     0-7 KilnHash
     9-16 KilnRefLocal
+|  Author:  t <t@example.invalid>  2024-01-03 12:00
+    0-11 KilnMetaLabel
 |
 |Files (1)
     0-9 KilnSection

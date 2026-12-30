@@ -457,7 +457,9 @@ range.
 
 The first line shows the range, and for `A...B` the merge base. `Commits`
 lists the commits of the range as commit lines, and `Files` the changed files
-with how many lines each adds and removes.
+with how many lines each adds and removes. Below a commit that is the only one
+of the range, such as the one `gd` opened, stand its author, its date and the
+rest of its message.
 
 `>`  `<`  `=`	Show or hide the diff of a file.
 `<CR>`		Open the file as it is on the right side. When that side
