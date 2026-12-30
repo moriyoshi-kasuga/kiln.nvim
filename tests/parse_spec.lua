@@ -259,6 +259,29 @@ return {
     end,
   },
   {
+    "maps a range of lines of the new side of a diff to the old side",
+    function()
+      local function hunk(os, oc, ns, nc)
+        return { old_start = os, old_count = oc, new_start = ns, new_count = nc }
+      end
+      -- Two lines inserted after 2, lines 5 and 6 replaced by one, line 9 deleted.
+      local hunks = { hunk(2, 0, 3, 2), hunk(5, 2, 7, 1), hunk(9, 1, 9, 0) }
+      local function range(first, last)
+        return { require("kiln.parse").old_range(hunks, first, last) }
+      end
+      h.eq({ 1, 2 }, range(1, 2))
+      h.eq({}, range(3, 4))
+      h.eq({ 2, 2 }, range(2, 3))
+      h.eq({ 3, 6 }, range(4, 7))
+      h.eq({ 5, 6 }, range(7, 7))
+      h.eq({ 7, 8 }, range(8, 9))
+      h.eq({ 8, 10 }, range(9, 10))
+      h.eq({ 10, 10 }, range(10, 10))
+      h.eq({ 1, 15 }, range(1, 15))
+      h.eq({ 4, 9 }, { require("kiln.parse").old_range({}, 4, 9) })
+    end,
+  },
+  {
     "the commits a rewrite replaced",
     function()
       local a, b, c = ("a"):rep(40), ("b"):rep(40), ("c"):rep(40)

@@ -6,6 +6,8 @@ local M = {}
 
 local SUBCOMMANDS = { "status", "log", "branch", "diff", "diffsplit", "blame", "commit", "output" }
 
+local NO_RANGE = "kiln: only :Kiln log takes a range of lines"
+
 ---The kind of a `kind={kind}` argument, if `a` is one.
 ---@param a string
 ---@return string?
@@ -17,9 +19,14 @@ end
 ---or `:Kiln git <args>`.
 ---@param args string[]
 ---@param raw? string the unsplit arguments, used for `git` so quotes are honored
-function M.run(args, raw)
+---@param lines? { [1]: integer, [2]: integer } the range given to the command
+function M.run(args, raw, lines)
   local kiln = require("kiln")
   if args[1] == "git" then
+    if lines then
+      vim.notify(NO_RANGE, vim.log.levels.ERROR)
+      return
+    end
     local gitcmd = require("kiln.gitcmd")
     local rest = raw and raw:gsub("^%s*git", "", 1) or table.concat(args, " ", 2)
     local split, quoted = gitcmd.split_args(rest)
@@ -77,6 +84,10 @@ function M.run(args, raw)
       return
     end
   end
+  if lines and not log_args then
+    vim.notify(NO_RANGE, vim.log.levels.ERROR)
+    return
+  end
   if opts.verbose and opts.view ~= "commit" then
     vim.notify("kiln: -v is only valid for commit", vim.log.levels.ERROR)
     return
@@ -100,7 +111,7 @@ function M.run(args, raw)
       end
       table.insert(paths, abs)
     end
-    opts.revs, opts.paths = log_args.revs, paths
+    opts.revs, opts.paths, opts.lines = log_args.revs, paths, lines
   end
   kiln.open(opts)
 end

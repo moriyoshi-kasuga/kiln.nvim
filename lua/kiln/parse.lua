@@ -398,6 +398,35 @@ function M.map_lnum(hunks, lnum)
   return math.max(lnum + offset, 1)
 end
 
+---The lines of the old side that the lines `first` to `last` of the new side
+---come from: the ones that stayed, and those that the changes among them
+---replaced. Nil when all of them were added.
+---@param hunks { old_start: integer, old_count: integer, new_start: integer, new_count: integer }[]
+---@param first integer
+---@param last integer
+---@return integer? first, integer? last
+function M.old_range(hunks, first, last)
+  local from, to ---@type integer?, integer?
+  local function take(a, b)
+    if a <= b then
+      from, to = math.min(from or a, a), math.max(to or b, b)
+    end
+  end
+  local old, new = 1, 1 -- where the lines that stayed go on
+  for _, h in ipairs(hunks) do
+    -- A side without lines names the line before.
+    local old_start = h.old_count == 0 and h.old_start + 1 or h.old_start
+    local new_start = h.new_count == 0 and h.new_start + 1 or h.new_start
+    take(math.max(first, new) - new + old, math.min(last, new_start - 1) - new + old)
+    if first < new_start + h.new_count and last >= new_start then
+      take(old_start, old_start + h.old_count - 1)
+    end
+    old, new = old_start + h.old_count, new_start + h.new_count
+  end
+  take(math.max(first, new) - new + old, last - new + old)
+  return from, to
+end
+
 ---@class kiln.Commit
 ---@field hash string
 ---@field short string

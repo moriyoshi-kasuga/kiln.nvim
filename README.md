@@ -111,6 +111,7 @@ key of the view you are in.
 ```text
 :Kiln                         " status view
 :Kiln log [rev...] [-- path]  " log, e.g. :Kiln log -- %
+:'<,'>Kiln log                " the commits that changed the selected lines
 :Kiln branch                  " branch view
 :Kiln diff main...HEAD        " what the current branch changed
 :Kiln diffsplit [rev]         " the current file beside the index or rev

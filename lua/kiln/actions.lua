@@ -503,7 +503,8 @@ end
 ---from HEAD or, when HEAD does not have the commit the file is listed at, from
 ---that commit; from the commit under the cursor, of the branch under the
 ---cursor, or of the commits of the heading under the cursor; else of HEAD.
----The cursor goes to the commit the key was pressed on.
+---The cursor goes to the commit the key was pressed on. With lines of a diff
+---or of the blame selected, the log of those lines.
 ---@param ctx kiln.Ctx
 function M.log_view(ctx)
   local opts = {
@@ -515,6 +516,15 @@ function M.log_view(ctx)
   local n = ctx._view.nodes[ctx.range[1]]
   local b = branch_at(ctx)
   opts.focus = commit_focus(ctx)
+  if ctx.mode == "v" then
+    local lines = place.selected(ctx._view, ctx.range[1], ctx.range[2])
+    if lines then
+      require("kiln.views.log").open_lines(ctx._view.repo, lines, opts)
+    end
+    if lines ~= nil then
+      return
+    end
+  end
   if n and n.kind == "blame" then
     -- The history of the file up to the commit of the line.
     opts.revs = n.commit and { n.commit.hash } or nil
@@ -594,8 +604,8 @@ local function diff_focus(ctx, right)
     }
   end
   if view.name == "log" then
-    local paths = (view --[[@as kiln.LogView]]).args.paths
-    return #paths == 1 and { path = paths[1] } or nil
+    local path = (view --[[@as kiln.LogView]]):file()
+    return path and { path = path }
   end
 end
 

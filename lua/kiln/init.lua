@@ -31,6 +31,8 @@ end
 ---@field revs? string[] log only: the revisions to list (HEAD when omitted), and options
 ---  of git log such as --all
 ---@field paths? string[] log only: the paths to limit it to, relative to the root or absolute
+---@field lines? { [1]: integer, [2]: integer } log only: the first and the last of the lines of
+---  the file of the current buffer to list the commits of
 ---@field rev? string diffsplit only: the revision to compare the file with (the index when
 ---  omitted); blame only: the commit to blame the file at (the worktree when omitted)
 ---@field flags? string[] blame only: options of git blame, such as -w
@@ -85,6 +87,55 @@ local function in_view(repo, opts, key, action)
   local lnum = vim.fn.line(".")
   action(view:ctx("n", lnum, lnum), opts.flags)
   return true
+end
+
+---Open the log of the lines `opts.lines` of the current buffer: of its file,
+---or in a view, of what they stand for, as `gl` on a selection does.
+---@param repo kiln.Repo
+---@param opts kiln.OpenOpts
+local function open_lines(repo, opts)
+  local function refuse(why)
+    vim.notify("kiln: " .. why, vim.log.levels.ERROR)
+  end
+  if #(opts.paths or {}) > 0 then
+    refuse("the log of a range of lines is of the current file and takes no paths")
+    return
+  end
+  local l1, l2 = opts.lines[1], opts.lines[2]
+  local view = require("kiln.view").of_buf(vim.api.nvim_get_current_buf())
+  if view and view.repo == repo then
+    if #(opts.revs or {}) > 0 then
+      refuse("in a view, the log of a range of lines takes no revisions")
+      return
+    end
+    local ctx = view:ctx("v", l1, l2)
+    ctx._kind = opts.kind
+    require("kiln.actions").log_view(ctx)
+    return
+  end
+  if vim.b.kiln_stage then
+    refuse("a side of a conflict has no log of its lines; take them in the worktree")
+    return
+  end
+  local lines ---@type kiln.Lines
+  if vim.b.kiln_path then
+    -- A side of the index has no revision of its own.
+    lines = { path = vim.b.kiln_path, rev = vim.b.kiln_rev or "", first = l1, last = l2 }
+  else
+    local file = require("kiln.repo").current_file()
+    local path = file and relative(repo.root, file)
+    if not path or path == "." or vim.startswith(path, "/") then
+      refuse("the log of a range of lines needs a file of the repository")
+      return
+    end
+    local first, last = require("kiln.place").written(0, l1, l2)
+    if not first or not last then
+      vim.notify("kiln: the lines are not committed yet")
+      return
+    end
+    lines = { path = path, first = first, last = last }
+  end
+  require("kiln.views.log").open_lines(repo, lines, { revs = opts.revs, kind = opts.kind })
 end
 
 ---@param opts? kiln.OpenOpts
@@ -212,6 +263,10 @@ function M.open(opts)
       ("kiln: the log view does not take %s, which changes what git log prints"):format(unsupported),
       vim.log.levels.ERROR
     )
+    return
+  end
+  if view == "log" and opts.lines then
+    open_lines(repo, opts)
     return
   end
   if not vim.list_contains({ "status", "log", "branch", "diff" }, view) then

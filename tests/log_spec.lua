@@ -175,6 +175,184 @@ git switch -qc side HEAD~50 && git commit -q --allow-empty -m s1 && git switch -
     end,
   },
   {
+    ":Kiln log with a range lists the commits that changed the lines",
+    function()
+      -- Line 2 is changed by two, line 5 by five.
+      local dir = h.repo([[
+seq 9 > old && echo x > other && git add . && git commit -qm base
+perl -pi -e 's/^2$/two/' old && git commit -qam two
+perl -pi -e 's/^5$/five/' old && git commit -qam five
+git mv old f && printf 'a\nb\n' | cat - f > tmp && mv tmp f && git add f
+perl -pi -e 's/^five$/FIVE/' f && echo new > untracked]])
+      vim.cmd.cd(dir)
+      vim.cmd.edit("f")
+      local file = vim.api.nvim_get_current_buf()
+      ---The heading of the log `cmd` opens from the file, and what it lists.
+      local function log(cmd)
+        vim.cmd(cmd .. " kind=replace")
+        h.settle()
+        local subjects = {}
+        for _, c in ipairs(require("kiln.view").of_buf(vim.api.nvim_get_current_buf()).commits) do
+          table.insert(subjects, c.subject)
+        end
+        local head = h.lines()[1]
+        vim.api.nvim_set_current_buf(file)
+        return { head, unpack(subjects) }
+      end
+      -- Through lines added in the index, a rename there, and a change in the
+      -- worktree, to the lines HEAD has.
+      h.eq("two", vim.fn.getline(4))
+      h.eq({ "Log: HEAD -L2,2:old", "two", "base" }, log("4Kiln log"))
+      h.eq("FIVE", vim.fn.getline(7))
+      h.eq({ "Log: HEAD -L5,5:old", "five", "base" }, log("7Kiln log"))
+      h.eq({ "Log: HEAD -L1,5:old", "five", "two", "base" }, log("2,7Kiln log"))
+      -- And through what is not written yet.
+      vim.api.nvim_buf_set_lines(0, 0, 0, false, { "not", "written" })
+      h.eq({ "Log: HEAD -L2,2:old", "two", "base" }, log("6Kiln log"))
+      -- From a revision given, as it has the lines, with options.
+      h.eq({ "Log: HEAD~2 -L2,2:old", "base" }, log("6Kiln log HEAD~2"))
+      h.eq({ "Log: HEAD --grep=base -L2,2:old", "base" }, log("6Kiln log --grep=base"))
+      h.eq({ "Log: HEAD~2..HEAD -L2,2:old", "two" }, log("6Kiln log HEAD~2..HEAD"))
+      -- A file kiln shows at a commit has its lines there.
+      local short = vim.trim(h.sh(dir, "git rev-parse --short HEAD~"))
+      local hash = vim.trim(h.sh(dir, "git rev-parse HEAD~"))
+      require("kiln.async").run(function()
+        file = require("kiln.show").buffer(require("kiln.repo").get(dir), hash, short, "old")
+      end)
+      h.settle()
+      vim.api.nvim_set_current_buf(file)
+      h.eq({ ("Log: %s -L4,5:old"):format(short), "base" }, log("4,5Kiln log"))
+      -- What has no such log says why.
+      local msgs, restore = h.capture_notify()
+      vim.cmd("2,3Kiln log -- old")
+      vim.cmd("2Kiln branch")
+      vim.cmd("2Kiln git log")
+      vim.cmd("buffer f")
+      vim.cmd("1,4Kiln log")
+      h.settle()
+      vim.cmd("silent! undo")
+      vim.cmd("1,2Kiln log")
+      h.settle()
+      vim.cmd("4Kiln log nope")
+      h.settle()
+      vim.cmd.edit("untracked")
+      vim.cmd("1Kiln log")
+      h.settle()
+      vim.cmd("enew")
+      vim.cmd("1Kiln log")
+      restore()
+      h.eq({
+        "kiln: the log of a range of lines is of the current file and takes no paths",
+        "kiln: only :Kiln log takes a range of lines",
+        "kiln: only :Kiln log takes a range of lines",
+        "kiln: the lines are not committed yet",
+        "kiln: the lines are not committed yet",
+        "kiln: nope has none of the lines",
+        "kiln: the lines are not committed yet",
+        "kiln: the log of a range of lines needs a file of the repository",
+      }, msgs)
+      h.eq("", vim.bo.filetype)
+    end,
+  },
+  {
+    "gl on selected lines of a diff or the blame opens the log of the lines",
+    function()
+      local dir = h.repo([[
+seq 9 > f && echo x > g && git add . && git commit -qm base
+perl -pi -e 's/^2$/two/' f && echo y >> g && git commit -qam two
+perl -ni -e 'print unless /^7$/' f && git commit -qam gone
+perl -pi -e 's/^two$/TWO/' f && git stash -q
+perl -pi -e 's/^1$/0\n1/' f && git add f && perl -pi -e 's/^9$/nine/' f]])
+      vim.cmd.cd(dir)
+      vim.cmd("silent! only")
+      vim.cmd("enew")
+      local function short(rev)
+        return vim.trim(h.sh(dir, "git rev-parse --short " .. rev))
+      end
+      local function at(pat)
+        local l = vim.fn.match(h.lines(), pat) + 1
+        assert(l > 0, pat .. " in\n" .. table.concat(h.lines(), "\n"))
+        vim.api.nvim_win_set_cursor(0, { l, 0 })
+      end
+      ---Select from `from` to `to` in the current view, press gl, and give the
+      ---heading and the subjects of the log it opens.
+      local function gl(from, to)
+        at(from)
+        vim.cmd("normal! V")
+        at(to)
+        vim.cmd("normal gl")
+        h.settle()
+        local view = require("kiln.view").of_buf(vim.api.nvim_get_current_buf())
+        local out = { h.lines()[1] }
+        for _, c in ipairs(view.commits or {}) do
+          table.insert(out, c.subject)
+        end
+        return out
+      end
+      local function open(opts, ...)
+        require("kiln").open(vim.tbl_extend("force", { kind = "replace" }, opts))
+        h.settle()
+        for _, pat in ipairs({ ... }) do
+          at(pat)
+          vim.cmd("normal >")
+          h.settle()
+        end
+      end
+      -- In a commit, at that commit; a removed line alone at its parent.
+      open({ view = "log" }, " two$", "^  M f$")
+      h.eq({ ("Log: %s -L2,3:f"):format(short("HEAD~")), "two", "base" }, gl("+two$", "^     3$"))
+      h.eq(short("HEAD~") .. " two", vim.api.nvim_get_current_line())
+      open({ view = "log" })
+      h.eq({ ("Log: %s^ -L2,2:f"):format(short("HEAD~")), "base" }, gl("-2$", "-2$"))
+      -- The diff view of it has the file open, as from the log of the file.
+      at(" base$")
+      vim.cmd("normal gd")
+      h.settle()
+      h.eq("A f  +9 -0", vim.api.nvim_get_current_line())
+      -- Lines of two files have no common log.
+      open({ view = "log" }, "^  M g$")
+      local msgs, restore = h.capture_notify()
+      gl("+two$", "+y$")
+      restore()
+      h.eq({ "kiln: select lines of one file" }, msgs)
+      -- In the status, back to HEAD, from the worktree and the index.
+      open({ view = "status" }, "^M f$", "^stash@", "^  M f$")
+      h.eq({ "Log: HEAD -L8,8:f", "base" }, gl("+nine$", "+nine$"))
+      open({ view = "status" })
+      at("^Staged")
+      vim.cmd("normal >")
+      h.settle()
+      msgs, restore = h.capture_notify()
+      gl("^  +0$", "^  +0$")
+      restore()
+      h.eq({ "kiln: the lines are not committed yet" }, msgs)
+      h.eq({ "Log: HEAD -L1,2:f", "two", "base" }, gl("^   1$", "^   two$"))
+      -- A stash entry is no history: its line is the one it changed in HEAD.
+      open({ view = "status" })
+      h.eq({ "Log: HEAD -L2,2:f", "two", "base" }, gl("+TWO$", "+TWO$"))
+      -- In the diff view, on the right side of the range.
+      open({ view = "diff", range = "HEAD~2..HEAD~" }, "^M f")
+      h.eq({ "Log: HEAD~ -L2,2:f", "two", "base" }, gl("+two$", "+two$"))
+      -- Beside the blame, the lines of the file, on its right.
+      vim.cmd.edit("f")
+      vim.cmd("Kiln blame")
+      h.settle()
+      vim.api.nvim_win_set_cursor(0, { 3, 0 })
+      vim.cmd("normal Vjgl")
+      h.settle()
+      h.eq("Log: HEAD -L2,3:f", h.lines()[1])
+      vim.cmd("silent! only")
+      -- With commit lines selected, gl is the log from the first of them.
+      open({ view = "log" })
+      h.eq("Log: " .. short("HEAD"), gl(" gone$", " two$")[1])
+      -- :Kiln log with a range does the same in a view.
+      open({ view = "diff", range = "HEAD~2..HEAD~" })
+      vim.cmd(vim.fn.match(h.lines(), "+two$") + 1 .. "Kiln log")
+      h.settle()
+      h.eq("Log: HEAD~ -L2,2:f", h.lines()[1])
+    end,
+  },
+  {
     "a cursor moved while the log loads down to a commit stays",
     function()
       require("kiln").setup({ log = { page_size = 30 } })

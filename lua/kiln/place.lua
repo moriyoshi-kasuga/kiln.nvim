@@ -3,6 +3,7 @@
 -- here, so that they agree.
 local git = require("kiln.git")
 local parse = require("kiln.parse")
+local ui = require("kiln.ui")
 
 local M = {}
 
@@ -122,7 +123,6 @@ end
 ---@param ctx kiln.Ctx
 function M.open(ctx)
   local view = ctx._view
-  local ui = require("kiln.ui")
   local at = M.at(view, view.nodes[ctx.range[1]])
   if not at then
     ui.notify("nothing to open under the cursor")
@@ -172,13 +172,144 @@ function M.now(repo, place)
   end
 end
 
+---The name that the file `path` of `rev` has in the commit `base`: another one
+---when it was renamed in between. Nil when `base` does not have it. Inside
+---kiln.async.run.
+---@param repo kiln.Repo
+---@param base string
+---@param what string[] what `git diff` compares with `base`
+---@param path string
+---@return string?
+local function name_in(repo, base, what, path)
+  local has = repo:git({ "cat-file", "-e", base .. ":" .. path }, { read = true })
+  if has.code == 0 then
+    return path
+  end
+  -- The whole tree has to be compared: limited to its path, the file would
+  -- be a new one.
+  local args = { "diff", "--find-renames", "--diff-filter=R", "--name-status", "-z" }
+  local res = repo:git(vim.list_extend(args, what), { read = true })
+  for old, new in res.stdout:gmatch("R%d*%z(%Z+)%z(%Z+)%z") do
+    if new == path then
+      return old
+    end
+  end
+end
+
+---@class kiln.Lines lines of a file on one side of a change
+---@field path string
+---@field rev? string "" is the index; nil the worktree
+---@field first integer
+---@field last integer
+---@field stash? boolean `rev` is a stash entry, which is no history of the file
+
+---The lines `first` to `last` of `buf` in its file as it was last written. Nil
+---when it has none of them yet.
+---@param buf integer
+---@param first integer
+---@param last integer
+---@return integer? first, integer? last
+function M.written(buf, first, last)
+  if not vim.bo[buf].modified then
+    return first, last
+  end
+  local ok, disk = pcall(vim.fn.readfile, vim.api.nvim_buf_get_name(buf))
+  local old = ok and table.concat(disk, "\n") .. "\n" or ""
+  if vim.bo[buf].fileformat == "dos" then
+    old = old:gsub("\r\n", "\n")
+  end
+  local new = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n") .. "\n"
+  local hunks = vim.text.diff(old, new, { result_type = "indices" }) --[[@as integer[][] ]]
+  return parse.old_range(
+    vim.tbl_map(function(h)
+      return { old_start = h[1], old_count = h[2], new_start = h[3], new_count = h[4] }
+    end, hunks),
+    first,
+    last
+  )
+end
+
+---The lines `lines` stands for in the commit `base`, before the changes since.
+---Nil when `base` has none of them. Inside kiln.async.run.
+---@param repo kiln.Repo
+---@param lines kiln.Lines
+---@param base string
+---@return kiln.Lines?
+function M.lines_in(repo, lines, base)
+  local what = { base, lines.rev }
+  if lines.rev == "" then
+    what = { "--cached", base }
+  end
+  local path = name_in(repo, base, what, lines.path)
+  if not path then
+    return nil
+  end
+  local args = vim.list_extend({ "diff" }, git.DIFF_FLAGS)
+  vim.list_extend(vim.list_extend(args, { "-U0", "--find-renames" }), what)
+  vim.list_extend(args, { "--", path, lines.path })
+  local res = repo:git(args, { read = true, diff = true })
+  local file = res.code == 0 and parse.diff(res.stdout)[1]
+  local first, last = parse.old_range(file and file.hunks or {}, lines.first, lines.last)
+  return first and { path = path, rev = base, first = first, last = last } or nil
+end
+
+---The lines of a file that the lines `l1` to `l2` of `view` stand for: beside
+---the blame, or when they hold lines of a diff, on its new side, or on the old
+---one when all of them were removed. False, after saying why, when they are no
+---lines of one file.
+---@param view kiln.View
+---@param l1 integer
+---@param l2 integer
+---@return kiln.Lines|false|nil
+function M.selected(view, l1, l2)
+  if view.name == "blame" then
+    local bv = view --[[@as kiln.BlameView]]
+    local first, last = l1, l2 ---@type integer?, integer?
+    if not bv.rev then
+      first, last = M.written(bv.file_buf, l1, l2)
+    end
+    if not first or not last then
+      ui.notify("the lines are not committed yet")
+      return false
+    end
+    return { path = bv.path, rev = bv.rev, first = first, last = last }
+  end
+  local new, old ---@type kiln.Lines?, kiln.Lines?
+  local id ---@type string?
+  ---@param lines? kiln.Lines
+  ---@param at kiln.Place
+  local function add(lines, at)
+    lines = lines or { path = at.path, rev = at.rev, first = at.lnum, last = at.lnum }
+    lines.first, lines.last = math.min(lines.first, at.lnum), math.max(lines.last, at.lnum)
+    return lines
+  end
+  for l = l1, l2 do
+    local n = view.nodes[l]
+    if n and (n.hunk and n.index or n.kind == "conflict") then
+      local at = assert(M.at(view, n))
+      local file = ("%s:%s:%s"):format(n.section, at.new.rev, at.new.path)
+      if id and id ~= file then
+        ui.notify("select lines of one file", vim.log.levels.WARN)
+        return false
+      end
+      id = file
+      if not at.removed then
+        new = add(new, at.new)
+        new.stash = n.commit ~= nil and n.commit.stash ~= nil
+      elseif at.old then
+        old = add(old, at.old)
+      end
+    end
+  end
+  return new or old
+end
+
 ---Open the file under the cursor as it is in the worktree now, at where the
 ---line under the cursor is there: where what replaced it is, when it changed
 ---or was removed since.
 ---@param ctx kiln.Ctx
 function M.open_worktree(ctx)
   local view = ctx._view
-  local ui = require("kiln.ui")
   local n = view.nodes[ctx.range[1]]
   local place, win ---@type kiln.Place?, integer?
   if n and view.name == "blame" then

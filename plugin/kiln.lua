@@ -15,9 +15,11 @@ if vim.fn.has(("nvim-%d.%d.%d"):format(min_nvim[1], min_nvim[2], min_nvim[3])) =
 end
 
 vim.api.nvim_create_user_command("Kiln", function(cmd)
-  require("kiln.command").run(cmd.fargs, cmd.args)
+  local lines = cmd.range > 0 and { cmd.line1, cmd.line2 } or nil
+  require("kiln.command").run(cmd.fargs, cmd.args, lines)
 end, {
   nargs = "*",
+  range = true,
   desc = "kiln: open a view or run git",
   complete = function(arglead, cmdline)
     return require("kiln.command").complete(arglead, cmdline)

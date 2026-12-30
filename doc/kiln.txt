@@ -71,7 +71,7 @@ records: https://github.com/moriyoshi-kasuga/kiln.nvim/tree/main/docs/adr
 :Kiln status [kind={kind}]	Open the status view. |kiln-status|
 
                                                                    *:Kiln-log*
-:Kiln log [{rev}...] [kind={kind}] [-- {path}...]
+:[range]Kiln log [{rev}...] [kind={kind}] [-- {path}...]
 			Open the log of the current branch, or of {rev}s.
 			With {path}s, only the commits that touched them
 			are listed; they are paths, not patterns. Options
@@ -85,10 +85,18 @@ records: https://github.com/moriyoshi-kasuga/kiln.nvim/tree/main/docs/adr
 			alternate file (|kiln-paths|). After `--`, every
 			argument is a path, `kind=` included.
 			|kiln-log|
+
+			With a [range], only the commits that changed those
+			lines of the current file are listed, as `git log
+			-L` finds them, and no {path} is taken. The lines
+			are followed back through the changes not committed
+			yet; lines that are all new have no log. In a view,
+			it is `gl` on the lines, and takes no {rev}.
 >vim
 			:Kiln log origin/main kind=vsplit
 			:Kiln log -- %
 			:Kiln log --all -- lua
+			:'<,'>Kiln log
 <
                                                                 *:Kiln-branch*
 :Kiln branch [kind={kind}]	Open the branch view. |kiln-branch|
@@ -270,6 +278,11 @@ The bracket keys below take a count, as the motions of Vim do, and all but
 		the range. The cursor goes to the commit `gl` was
 		pressed on, when the log lists it among its newest
 		10000.
+		With lines of a diff or of the blame selected, `gl` opens
+		the log of the commits that changed those lines, up to
+		the commit they are shown at. Removed lines count only
+		when no other line is selected, and are followed from
+		before they were removed.
 `gL`		Open the log of HEAD, whatever is under the cursor. In
 		the log view, it goes back to HEAD from the log of a
 		file, a commit or a branch. The cursor goes to the
@@ -1445,6 +1458,8 @@ require("kiln").open({opts})
 			options of `git log` such as `--all`
 	`paths`		log: the paths to limit it to, relative to the root
 			or absolute
+	`lines`		log: `{ first, last }`, the lines of the current
+			buffer to list the commits of, as with a range
 	`rev`		diffsplit: the revision to compare the file of the
 			current buffer with, the index by default; blame:
 			the revision to blame the file of the current
@@ -1605,6 +1620,8 @@ Several commands of fugitive are done with |:Kiln-git| or
 	:Gdiffsplit [{rev}]	:Kiln diffsplit [{rev}]
 	:Gvdiffsplit!		:Kiln diffsplit, in a conflicted file
 	:Git blame		:Kiln blame
+	:0Gclog			:Kiln log -- %
+	:{range}Gclog		:{range}Kiln log
 	:Gedit {rev}:%		:Kiln diffsplit {rev}, or <CR> on the file in
 				the log
 <

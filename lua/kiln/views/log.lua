@@ -89,6 +89,48 @@ function M.args_text(args)
   return View.args_text(words)
 end
 
+---Open the log of the commits that changed `lines`, as `git log -L` lists
+---them: from the revision the lines are of, or from the one `opts.revs` names,
+---or HEAD, in which git has them.
+---@param repo kiln.Repo
+---@param lines kiln.Lines
+---@param opts { revs?: string[], kind?: kiln.Kind, focus?: kiln.LogFocus }
+function M.open_lines(repo, lines, opts)
+  local win = vim.api.nvim_get_current_win()
+  async.run(function()
+    local revs = vim.list_extend({}, opts.revs or {})
+    local from ---@type string? the revision the user gave
+    for _, rev in ipairs(revs) do
+      if not from and not rev:find("^[-^]") then
+        from = rev:match("%.%.%.?(.*)$") or rev
+        from = from ~= "" and from or "HEAD"
+      end
+    end
+    local at = lines ---@type kiln.Lines?
+    if from or not lines.rev or lines.rev == "" or lines.stash then
+      at = require("kiln.place").lines_in(repo, lines, from or "HEAD")
+    end
+    if not at then
+      ui.notify(from and from .. " has none of the lines" or "the lines are not committed yet")
+      return
+    end
+    if not from then
+      table.insert(revs, 1, at.rev)
+    end
+    table.insert(revs, ("-L%d,%d:%s"):format(at.first, at.last, at.path))
+    if vim.api.nvim_win_is_valid(win) then
+      vim.api.nvim_set_current_win(win)
+    end
+    require("kiln").open({
+      view = "log",
+      root = repo.root,
+      kind = opts.kind,
+      revs = revs,
+      focus = opts.focus,
+    })
+  end)
+end
+
 ---@param repo kiln.Repo
 ---@param args kiln.LogArgs
 ---@return kiln.LogView
@@ -105,6 +147,20 @@ function M.new(repo, args)
     end,
   })
   return self
+end
+
+---The path of the file the log is limited to, or to lines of.
+---@return string?
+function Log:file()
+  if #self.args.paths == 1 then
+    return self.args.paths[1]
+  end
+  for _, rev in ipairs(self.args.revs) do
+    local path = rev:match("^%-L%d+,%d+:(.+)$")
+    if path then
+      return path
+    end
+  end
 end
 
 ---List only the commits whose message matches `pattern` (a regular
@@ -227,8 +283,9 @@ function Log:fetch_label()
   end
   local parts = {}
   for _, rev in ipairs(self.args.revs) do
-    local short = #rev == 40 and rev:match("^%x+$") and read({ "rev-parse", "--short", rev })
-    table.insert(parts, short and short.code == 0 and vim.trim(short.stdout) or rev)
+    local hash, parent = rev:match("^(%x+)(%^?)$")
+    local short = hash and #hash == 40 and read({ "rev-parse", "--short", hash })
+    table.insert(parts, short and short.code == 0 and vim.trim(short.stdout) .. parent or rev)
   end
   local what = #parts > 0 and table.concat(parts, " ") or "HEAD"
   local ops = require("kiln.ops")
