@@ -338,8 +338,9 @@ Copying and diffing ~
 		When the index of the file changed after the buffer was
 		loaded, writing is refused, since it would undo that
 		change; the buffer keeps its edits.
-		|:Kiln-diffsplit| does the same for the file of the
-		current buffer.
+		Closing the tab page goes back to the one it was opened
+		from. |:Kiln-diffsplit| does the same for the file of
+		the current buffer.
 
 Stopping ~
 

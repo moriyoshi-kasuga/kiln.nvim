@@ -227,6 +227,39 @@ local function load(repo, side)
   return buf
 end
 
+local tabs = 0
+
+---Go back to the tab page `from` once the tab page `tab` closes, not to the
+---one next to it, as closing a view does. Closed from another tab page, it
+---changes nothing.
+---@param tab integer
+---@param from integer
+local function go_back(tab, from)
+  tabs = tabs + 1
+  local group = vim.api.nvim_create_augroup("kiln.diffsplit." .. tabs, { clear = true })
+  -- Closing the current tab page leaves it before TabClosed, and enters the
+  -- next one after.
+  local leaving = false
+  vim.api.nvim_create_autocmd({ "TabLeave", "TabEnter" }, {
+    group = group,
+    callback = function(ev)
+      leaving = ev.event == "TabLeave" and vim.api.nvim_get_current_tabpage() == tab
+    end,
+  })
+  vim.api.nvim_create_autocmd("TabClosed", {
+    group = group,
+    callback = function()
+      if vim.api.nvim_tabpage_is_valid(tab) then
+        return
+      end
+      vim.api.nvim_del_augroup_by_id(group)
+      if leaving and vim.api.nvim_tabpage_is_valid(from) then
+        vim.api.nvim_set_current_tabpage(from)
+      end
+    end,
+  })
+end
+
 ---Open `sides` side by side in a new tab, left to right, the cursor in the
 ---window of `sides[focus]`, at line `lnum` of it when given, in the middle of
 ---the window.
@@ -247,7 +280,9 @@ local function show(repo, sides, focus, lnum)
       end
     end
   end
+  local from = vim.api.nvim_get_current_tabpage()
   vim.cmd("tabnew")
+  go_back(vim.api.nvim_get_current_tabpage(), from)
   local placeholder = vim.api.nvim_get_current_buf()
   local wins = {} ---@type integer[]
   for i, buf in ipairs(bufs) do

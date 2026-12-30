@@ -119,6 +119,36 @@ return {
     end,
   },
   {
+    "closing the tab page of dv goes back to the one it was opened from",
+    function()
+      local dir = h.repo("echo 1 > f && git add f && git commit -qm c && echo 2 >> f")
+      vim.cmd("silent! tabonly")
+      vim.cmd("tabnew")
+      vim.cmd("tabnew")
+      vim.cmd("tabfirst")
+      open(dir, { view = "status" })
+      local first = vim.api.nvim_get_current_tabpage()
+      for _, close in ipairs({ "quit | quit", "tabclose" }) do
+        at("^M f$")
+        vim.cmd("normal dv")
+        wait_diff_tab()
+        vim.cmd(close)
+        h.eq(first, vim.api.nvim_get_current_tabpage(), close)
+        h.eq(3, #vim.api.nvim_list_tabpages(), close)
+      end
+      -- Closed from another tab page, that one stays.
+      at("^M f$")
+      vim.cmd("normal dv")
+      wait_diff_tab()
+      vim.cmd("tablast")
+      local last = vim.api.nvim_get_current_tabpage()
+      vim.cmd("tabclose 2")
+      h.eq(last, vim.api.nvim_get_current_tabpage())
+      h.eq(3, #vim.api.nvim_list_tabpages())
+      vim.cmd("silent! tabonly")
+    end,
+  },
+  {
     "dv on a file whose name another open side contains opens a side of its own",
     function()
       local dir = h.repo(
