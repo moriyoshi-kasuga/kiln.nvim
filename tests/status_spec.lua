@@ -2231,4 +2231,55 @@ printf 'a\r\nB\r\nc\r\nD\r\n' > w]]
       h.eq(":\21Kiln git  " .. short .. move, typed)
     end,
   },
+  {
+    ":Kiln from a file puts the cursor on that file, and leaves it when it is there",
+    function()
+      local dir = h.repo([[
+mkdir d && for f in a b clean staged; do printf '1\n2\n' > d/$f; done && git add d
+git commit -qm c && for f in a b staged; do echo 3 >> d/$f; done && git add d/b d/staged
+echo 4 >> d/b && mkdir -p new/deep && echo n > new/deep/file]])
+      vim.cmd.cd(dir)
+      vim.cmd("silent! only")
+      vim.cmd("enew")
+      local function kiln(file)
+        if file then
+          vim.cmd.edit(file)
+        end
+        vim.cmd("Kiln kind=replace")
+        h.settle()
+        local n =
+          require("kiln.view").of_buf(vim.api.nvim_get_current_buf()).nodes[vim.fn.line(".")]
+        return vim.api.nvim_get_current_line(), n and n.section
+      end
+      h.eq({ "M d/a", "unstaged" }, { kiln("d/a") })
+      -- Staged and changed again: where there is something left to stage.
+      h.eq({ "M d/b", "unstaged" }, { kiln("d/b") })
+      h.eq({ "M d/staged", "staged" }, { kiln("d/staged") })
+      -- In an untracked directory, that directory, and once it is open the file.
+      h.eq({ "? new/", "untracked" }, { kiln("new/deep/file") })
+      press("=")
+      h.settle()
+      h.eq({ "  ? new/deep/file", "untracked" }, { kiln("new/deep/file") })
+      -- A file without changes, or no file at all, leaves the cursor alone.
+      h.eq({ "  ? new/deep/file", "untracked" }, { kiln("d/clean") })
+      vim.cmd("enew")
+      h.eq({ "  ? new/deep/file", "untracked" }, { kiln() })
+      -- Opened from a line of its diff, the file goes back to that line.
+      kiln("d/a")
+      press("=")
+      h.settle()
+      vim.api.nvim_win_set_cursor(0, { find("^  %+3$"), 0 })
+      press("<CR>")
+      h.settle()
+      h.eq("a", vim.fn.expand("%:t"))
+      vim.cmd("only")
+      h.eq({ "  +3", "unstaged" }, { kiln() })
+      -- The keys that switch views do not move it.
+      press("gl")
+      h.settle()
+      press("gs")
+      h.settle()
+      h.eq("  +3", vim.api.nvim_get_current_line())
+    end,
+  },
 }

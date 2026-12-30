@@ -55,7 +55,7 @@ local ns = vim.api.nvim_create_namespace("kiln.view")
 ---@field origin_tab? integer tab page a "tab" view was opened from, which closing it goes back to
 ---@field generation integer
 ---@field stale? boolean the repository changed and the view has not drawn since
----@field next_cursor? fun(view: kiln.View): integer?, boolean? where the next drawing puts the
+---@field next_cursor? fun(view: kiln.View, old?: kiln.Node): integer?, boolean? where the next drawing puts the
 ---  cursor, once, and whether to scroll to show the hunk there whole
 ---@field expanding? { id: string, steps: integer, pick: function } the file `i` opened, until it is loaded
 ---@field refresh fun(self: kiln.View) re-fetch and redraw; implemented by each view
@@ -435,7 +435,7 @@ function View:render(lines, cursor)
   local reveal ---@type boolean?
   if not target and pick then
     self.next_cursor = nil
-    target, reveal = pick(self)
+    target, reveal = pick(self, old_node)
   end
   if not target and old_node then
     target = self:find_line(function(n)

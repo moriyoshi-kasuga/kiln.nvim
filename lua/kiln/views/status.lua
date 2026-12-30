@@ -799,6 +799,48 @@ function Status:reload(cursor, gen)
   self:render(self:build_lines(), cursor)
 end
 
+---@class kiln.StatusFocus
+---@field path string relative to the root
+
+-- Where a file listed in several sections is looked for first: where there
+-- is something left to do with it.
+local FOCUS_ORDER = { "unmerged", "unstaged", "untracked", "staged" }
+
+---Put the cursor on the file of `focus` once the view is drawn. It stays
+---when it is on that file already, such as on the hunk the file was opened
+---from, and when the file has no changes.
+---@param focus kiln.StatusFocus
+function Status:focus(focus)
+  local path = focus.path
+  self.next_cursor = function(view, old)
+    if old and not old.commit and old.file and old.file.path == path then
+      local same = view:find_line(function(n)
+        return n.id == old.id
+      end)
+      if same then
+        return same
+      end
+    end
+    for _, section in ipairs(FOCUS_ORDER) do
+      local file, dir
+      view:find_line(function(n, lnum)
+        if n.kind == "file" and n.section == section then
+          if n.file.path == path then
+            file = lnum
+          elseif vim.endswith(n.file.path, "/") and vim.startswith(path, n.file.path) then
+            -- The untracked directory it is in, or a directory below that.
+            dir = lnum
+          end
+        end
+        return file ~= nil
+      end)
+      if file or dir then
+        return file or dir
+      end
+    end
+  end
+end
+
 ---Commit items and the rest, apart.
 ---@param items table[]
 ---@return kiln.CommitItem[] commit_items, table[] others

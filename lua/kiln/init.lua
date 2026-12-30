@@ -34,7 +34,8 @@ end
 ---@field rev? string diffsplit only: the revision to compare the file with (the index when
 ---  omitted); blame only: the commit to blame the file at (the worktree when omitted)
 ---@field flags? string[] blame only: options of git blame, such as -w
----@field focus? kiln.DiffFocus|kiln.LogFocus internal, diff and log only: where to put the cursor
+---@field focus? kiln.DiffFocus|kiln.LogFocus|kiln.StatusFocus internal, diff, log and status
+---  only: where to put the cursor
 
 ---The path `p`, absolute or relative to `root`, made relative to `root`: "."
 ---for the root itself, and still absolute when it is outside.
@@ -243,6 +244,11 @@ function M.open(opts)
       table.insert(paths, relative(root, p))
     end
     args = { revs = vim.list_extend({}, opts.revs or {}), paths = paths }
+  end
+  if view == "status" and not opts.focus and vim.bo.buftype == "" then
+    -- From a file, the status opens at that file.
+    local name = vim.api.nvim_buf_get_name(0)
+    opts.focus = name ~= "" and { path = relative(root, name) } or nil
   end
   local key =
     require("kiln.view").key_of(view --[[@as kiln.ViewName]], args and mod.args_text(args))
