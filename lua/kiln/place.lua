@@ -152,7 +152,7 @@ end
 ---@param repo kiln.Repo
 ---@param place kiln.Place
 ---@return string? path, integer? lnum
-local function now(repo, place)
+function M.now(repo, place)
   if vim.uv.fs_lstat(vim.fs.joinpath(repo.root, place.path)) then
     return place.path, M.worktree_lnum(repo, place)
   end
@@ -196,7 +196,7 @@ function M.open_worktree(ctx)
   end
   local origin, kind = view.origin_win, ctx._kind
   require("kiln.async").run(function()
-    local path, lnum = now(view.repo, place)
+    local path, lnum = M.now(view.repo, place)
     if not path then
       ui.notify(place.path .. " is not in the worktree")
       return

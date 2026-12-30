@@ -130,8 +130,14 @@ function M.open(opts)
     if in_view(repo, opts, "diffsplit", require("kiln.actions").diff_split) then
       return
     end
-    local name = vim.api.nvim_buf_get_name(0)
-    local path = vim.bo.buftype == "" and name ~= "" and relative(root, name)
+    if vim.b.kiln_rev then
+      -- A file kiln shows at a revision.
+      local shown = { rev = vim.b.kiln_rev, path = vim.b.kiln_path, lnum = vim.fn.line(".") }
+      require("kiln.diffsplit").open_shown(repo, shown, opts.rev)
+      return
+    end
+    local file = require("kiln.repo").current_file()
+    local path = file and relative(root, file)
     if not path or path == "." or vim.startswith(path, "/") then
       vim.notify("kiln: diffsplit needs a file of the repository", vim.log.levels.ERROR)
       return

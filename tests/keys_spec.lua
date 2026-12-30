@@ -725,6 +725,62 @@ return {
     end,
   },
   {
+    ":Kiln diffsplit in a file shown at a commit compares it with the worktree, or a revision",
+    function()
+      local dir = h.repo([[
+c() { git add -A && git commit -qm "$1"; }
+seq 0 9 > f && c c1 && seq 1 9 > f && c c2 && git mv f g && c c3 && echo gone > gone && c c4
+git rm -q gone && c c5
+printf 'a\nb\n' | cat - g > tmp && mv tmp g]])
+      ---Open `path` as it is in `rev`, with the cursor on line `lnum`.
+      local function shown(rev, path, lnum)
+        vim.cmd.cd(dir)
+        vim.cmd("enew")
+        require("kiln").open({ view = "log", kind = "replace" })
+        h.settle()
+        local repo = require("kiln.repo").get(dir)
+        local hash = vim.trim(h.sh(dir, "git rev-parse " .. rev))
+        local buf
+        require("kiln.async").run(function()
+          buf = require("kiln.show").buffer(repo, hash, hash:sub(1, 7), path)
+        end)
+        h.settle()
+        vim.api.nvim_win_set_buf(0, buf)
+        vim.api.nvim_win_set_cursor(0, { lnum, 0 })
+        return buf
+      end
+      local buf = shown("HEAD~3", "f", 5)
+      local win = vim.api.nvim_get_current_win()
+      vim.cmd("Kiln diffsplit")
+      local left, right = wait_diff_tab()
+      h.eq(buf, left)
+      -- The file was renamed since, and lines were added above.
+      h.eq(vim.fs.joinpath(dir, "g"), vim.api.nvim_buf_get_name(right))
+      h.eq(right, vim.api.nvim_get_current_buf())
+      h.eq("5", vim.api.nvim_get_current_line())
+      h.eq(7, vim.fn.line("."))
+      close_tab()
+      h.eq(win, vim.api.nvim_get_current_win())
+      h.eq({ buf, 5 }, { vim.api.nvim_get_current_buf(), vim.fn.line(".") })
+      vim.cmd("Kiln diffsplit HEAD~4")
+      left, right = wait_diff_tab()
+      h.eq(buf, right)
+      h.eq("0", vim.api.nvim_buf_get_lines(left, 0, 1, false)[1])
+      h.eq({ right, 5 }, { vim.api.nvim_get_current_buf(), vim.fn.line(".") })
+      close_tab()
+      local tabs = #vim.api.nvim_list_tabpages()
+      local msgs, restore = h.capture_notify()
+      vim.cmd("Kiln diffsplit nope")
+      h.settle()
+      shown("HEAD~", "gone", 1)
+      vim.cmd("Kiln diffsplit")
+      h.settle()
+      restore()
+      h.eq({ "kiln: unknown revision nope", "kiln: gone is not in the worktree" }, msgs)
+      h.eq(tabs, #vim.api.nvim_list_tabpages())
+    end,
+  },
+  {
     "closing a diffsplit wipes the side git holds once its window is gone, keeping edits",
     function()
       local dir = h.repo("echo 1 > f && git add f && git commit -qm c && echo 2 > f")

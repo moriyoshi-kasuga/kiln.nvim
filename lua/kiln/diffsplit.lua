@@ -568,6 +568,49 @@ function M.open(repo, left, right, lnum)
   end)
 end
 
+---Whether git has the revision `rev`, after saying so when it does not: it
+---would show as an empty side, the way a file the revision does not have is
+---shown. Inside kiln.async.run.
+---@param repo kiln.Repo
+---@param rev string
+---@return boolean
+local function known(repo, rev)
+  local res = repo:git({ "rev-parse", "--verify", "-q", rev .. "^{tree}" }, { read = true })
+  if res.code ~= 0 then
+    ui.notify("unknown revision " .. rev, vim.log.levels.ERROR)
+  end
+  return res.code == 0
+end
+
+---Open the file `place`, which kiln shows at a revision, beside the file in
+---the worktree, wherever it was renamed to since, at the line of `place`; or
+---its version at `rev` beside it.
+---@param repo kiln.Repo
+---@param place kiln.Place
+---@param rev? string
+function M.open_shown(repo, place, rev)
+  async.run(function()
+    local hash, short = require("kiln.show").resolve(repo, place.rev)
+    if not hash then
+      ui.notify("unknown revision " .. place.rev, vim.log.levels.ERROR)
+      return
+    end
+    local side = { rev = hash, label = short, path = place.path }
+    if rev then
+      if known(repo, rev) then
+        show(repo, { { rev = rev, path = place.path }, side }, 2, place.lnum)
+      end
+      return
+    end
+    local path, lnum = require("kiln.place").now(repo, place)
+    if not path then
+      ui.notify(place.path .. " is not in the worktree")
+      return
+    end
+    show(repo, { side, { worktree = true, path = path } }, 2, lnum)
+  end)
+end
+
 ---Open the file at `path` in the worktree beside its version at `rev`, or in
 ---the index when `rev` is nil, as `:Kiln diffsplit` does. Without `rev`, a
 ---conflicted file opens with the sides of its conflict.
@@ -576,14 +619,8 @@ end
 ---@param rev? string
 function M.open_file(repo, path, rev)
   async.run(function()
-    -- A revision that does not exist would show as an empty side, the way a
-    -- file the revision does not have is shown.
-    if rev then
-      local res = repo:git({ "rev-parse", "--verify", "-q", rev .. "^{tree}" }, { read = true })
-      if res.code ~= 0 then
-        ui.notify("unknown revision " .. rev, vim.log.levels.ERROR)
-        return
-      end
+    if rev and not known(repo, rev) then
+      return
     end
     if not rev then
       local res = repo:git({ "ls-files", "--unmerged", "--", path }, { read = true })
