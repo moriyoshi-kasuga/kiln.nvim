@@ -34,8 +34,7 @@ end
 ---@field rev? string diffsplit only: the revision to compare the file with (the index when
 ---  omitted); blame only: the commit to blame the file at (the worktree when omitted)
 ---@field flags? string[] blame only: options of git blame, such as -w
----@field focus? { path: string, lnum?: integer, removed?: integer } internal, diff only: the
----  file to show expanded, and its line on the right side, or on the left one when `removed`
+---@field focus? kiln.DiffFocus|kiln.LogFocus internal, diff and log only: where to put the cursor
 
 ---The path `p`, absolute or relative to `root`, made relative to `root`: "."
 ---for the root itself, and still absolute when it is outside.
@@ -252,8 +251,8 @@ function M.open(opts)
     v = mod.new(repo, args)
     repo.views[key] = v
   end
-  if view == "diff" and opts.focus then
-    v:focus(opts.focus.path, opts.focus.lnum, opts.focus.removed)
+  if opts.focus then
+    v:focus(opts.focus)
   end
   v:show(opts.kind, here)
   require("kiln.watch").ensure(repo)

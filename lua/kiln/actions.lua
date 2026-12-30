@@ -489,10 +489,21 @@ local function range_at(ctx)
   return ctx.range[1] == ctx.range[2] and n and n.range or nil
 end
 
+---Where to put the cursor in a log: on the commit of the line under the
+---cursor.
+---@param ctx kiln.Ctx
+---@return kiln.LogFocus?
+local function commit_focus(ctx)
+  local n = ctx._view.nodes[ctx.range[1]]
+  local c = n and n.commit
+  return c and not c.stash and { hash = c.hash } or nil
+end
+
 ---Open the log view of the same repository: of the file under the cursor,
 ---from HEAD or, when HEAD does not have the commit the file is listed at, from
 ---that commit; from the commit under the cursor, of the branch under the
 ---cursor, or of the commits of the heading under the cursor; else of HEAD.
+---The cursor goes to the commit the key was pressed on.
 ---@param ctx kiln.Ctx
 function M.log_view(ctx)
   local opts = {
@@ -503,6 +514,7 @@ function M.log_view(ctx)
   local file = ctx.files[1]
   local n = ctx._view.nodes[ctx.range[1]]
   local b = branch_at(ctx)
+  opts.focus = commit_focus(ctx)
   if n and n.kind == "blame" then
     -- The history of the file up to the commit of the line.
     opts.revs = n.commit and { n.commit.hash } or nil
@@ -543,13 +555,14 @@ function M.log_view(ctx)
 end
 
 ---Open the log view of HEAD in the same repository, whatever is under the
----cursor.
+---cursor, with the cursor on the same commit when HEAD has it.
 ---@param ctx kiln.Ctx
 function M.log_view_head(ctx)
   require("kiln").open({
     view = "log",
     root = ctx._view.repo.root,
     kind = ctx._kind or require("kiln.config").options.view_switch.kind,
+    focus = commit_focus(ctx),
   })
 end
 
@@ -567,7 +580,7 @@ end
 ---cursor, or the one a log is limited to.
 ---@param ctx kiln.Ctx
 ---@param right? string hash of the commit on the right side, whose lines are those under the cursor
----@return { path: string, lnum?: integer, removed?: integer }?
+---@return kiln.DiffFocus?
 local function diff_focus(ctx, right)
   local view = ctx._view
   local n = view.nodes[ctx.range[1]]
@@ -588,7 +601,7 @@ end
 
 ---@param ctx kiln.Ctx
 ---@param range string
----@param focus? { path: string, lnum?: integer, removed?: integer }
+---@param focus? kiln.DiffFocus
 local function open_diff(ctx, range, focus)
   require("kiln").open({
     view = "diff",

@@ -265,10 +265,15 @@ The bracket keys below take a count, as the motions of Vim do, and all but
 		listed inside a commit, unless HEAD does not have that
 		commit, as with one of another branch: it starts at the
 		commit then, and in the diff view at the right side of
-		the range.
+		the range. The cursor goes to the commit `gl` was
+		pressed on, when the log lists it among its newest
+		10000.
 `gL`		Open the log of HEAD, whatever is under the cursor. In
 		the log view, it goes back to HEAD from the log of a
-		file, a commit or a branch.
+		file, a commit or a branch. The cursor goes to the
+		commit as with `gl`, so that `gL` on a commit of the
+		log of a file, or of the blame, shows the commits
+		around it.
 `gd`		Open the diff view of what the branch under the cursor
 		added since it left HEAD (`HEAD...{branch}`), or of the
 		commit under the cursor or the selected commits together

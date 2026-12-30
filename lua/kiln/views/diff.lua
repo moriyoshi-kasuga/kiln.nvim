@@ -417,14 +417,17 @@ function Diff:parts(ctx)
   return { from = from, to = r.right, label = range_text(r), picks = picks }
 end
 
----Expand the file at `path` and put the cursor on its line `lnum` of the
----right side, once the view is drawn, or on line `removed` of the left side:
----on the line itself, or the hunk around it, or the file. A path the range
----does not change leaves the cursor where it is.
----@param path string
----@param lnum? integer
----@param removed? integer
-function Diff:focus(path, lnum, removed)
+---@class kiln.DiffFocus
+---@field path string
+---@field lnum? integer line of the right side
+---@field removed? integer line of the left side, for a line that was removed
+
+---Expand the file of `focus` and put the cursor on its line, once the view is
+---drawn: on the line itself, or the hunk around it, or the file. A path the
+---range does not change leaves the cursor where it is.
+---@param focus kiln.DiffFocus
+function Diff:focus(focus)
+  local path, lnum, removed = focus.path, focus.lnum, focus.removed
   self.expanded[file_id(path)] = true
   self.next_cursor = function(view)
     local hunk, file

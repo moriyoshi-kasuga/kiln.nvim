@@ -104,6 +104,103 @@ return {
     end,
   },
   {
+    "gl and gL keep the cursor on the commit, loading the pages down to it",
+    function()
+      require("kiln").setup({ log = { page_size = 3 } })
+      local ok, err = pcall(function()
+        -- 60 commits; f is changed by every third one.
+        local dir = h.repo([[
+for i in $(seq 60); do
+  if [ $((i % 3)) = 0 ]; then echo $i > f; git add f; fi
+  git commit -q --allow-empty -m c$i
+done
+git switch -qc side HEAD~50 && git commit -q --allow-empty -m s1 && git switch -q main]])
+        vim.cmd.cd(dir)
+        vim.cmd("enew")
+        local function on(subject)
+          h.eq(subject, vim.api.nvim_get_current_line():match("%w+$"))
+        end
+        local function press(pat, keys)
+          local l = vim.fn.match(h.lines(), pat) + 1
+          assert(l > 0, pat .. " in\n" .. table.concat(h.lines(), "\n"))
+          vim.api.nvim_win_set_cursor(0, { l, 0 })
+          vim.cmd(('execute "normal %s"'):format(keys))
+          h.settle()
+        end
+        local function log(...)
+          require("kiln").open({ view = "log", kind = "replace", revs = { ... } })
+          h.settle()
+        end
+        -- From an old commit to the log of its file, and from there to its
+        -- neighbours in the log of HEAD, both further down than a page.
+        log("HEAD~45")
+        press(" c15$", ">")
+        press("^  M f$", "gl")
+        h.eq("Log: HEAD -- f", h.lines()[1])
+        on("c15")
+        press(" c12$", "gL")
+        h.eq("Log: HEAD", h.lines()[1])
+        on("c12")
+        local l = vim.fn.line(".")
+        h.eq("c13", h.lines()[l - 1]:match("%w+$"))
+        h.eq("c11", h.lines()[l + 1]:match("%w+$"))
+        -- No commit is listed twice or left out on the way down.
+        local expected = {}
+        for i = 60, 60 - #vim.tbl_filter(function(x)
+          return x:find(" c%d+$") ~= nil
+        end, h.lines()) + 1, -1 do
+          table.insert(expected, "c" .. i)
+        end
+        h.eq(
+          expected,
+          vim.tbl_map(function(c)
+            return c.subject
+          end, require("kiln.view").of_buf(vim.api.nvim_get_current_buf()).commits)
+        )
+        -- gl on a commit starts at it, with the cursor on it.
+        press(" c20$", "gl")
+        h.eq(3, vim.fn.line("."))
+        on("c20")
+        -- A commit HEAD does not have leaves the cursor where it was.
+        log("side")
+        press(" s1$", "gL")
+        h.eq("Log: HEAD", h.lines()[1])
+        on("c20")
+        -- The cursor is not brought back to it when the log is drawn again.
+        press(" c50$", "R")
+        on("c50")
+      end)
+      require("kiln").setup({})
+      assert(ok, err)
+    end,
+  },
+  {
+    "a cursor moved while the log loads down to a commit stays",
+    function()
+      require("kiln").setup({ log = { page_size = 30 } })
+      local ok, err = pcall(function()
+        local dir = h.repo("for i in $(seq 60); do git commit -q --allow-empty -m c$i; done")
+        vim.cmd.cd(dir)
+        vim.cmd("enew")
+        require("kiln").open({ view = "log", kind = "replace", revs = { "HEAD~55" } })
+        h.settle()
+        vim.api.nvim_win_set_cursor(0, { 3, 0 })
+        local hash = vim.trim(h.sh(dir, "git rev-parse HEAD~55"))
+        vim.cmd("normal gL")
+        local view = require("kiln.view").of_buf(vim.api.nvim_get_current_buf())
+        h.wait(function()
+          return #view.commits > 0
+        end, "the first page")
+        h.eq(hash, view.wanted)
+        vim.api.nvim_win_set_cursor(0, { 5, 0 })
+        h.settle()
+        h.eq(5, vim.fn.line("."))
+      end)
+      require("kiln").setup({})
+      assert(ok, err)
+    end,
+  },
+  {
     "gl on a file of a commit HEAD does not have opens its log from that commit",
     function()
       local dir = h.repo(

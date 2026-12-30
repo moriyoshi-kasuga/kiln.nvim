@@ -19,12 +19,17 @@ local ui = require("kiln.ui")
 ---@field unborn boolean
 ---@field search? string commit messages are limited to those matching it
 ---@field label? string what the heading says is listed, as of the last refresh
+---@field wanted? string hash of the commit to put the cursor on once it is listed
 local Log = setmetatable({}, { __index = View })
 Log.__index = Log
 
 local M = {}
 
 local LOAD_AHEAD = 20
+
+-- How far down Log:focus() looks for its commit. Drawing this many commits
+-- still takes no time to speak of.
+local REACH = 10000
 
 -- Options of git log that change the shape of its output, which kiln parses,
 -- where it goes, or the order of its pages: kiln would list nothing, or list
@@ -140,8 +145,76 @@ function Log:refresh()
     self:reset()
     self.expanded, self.details, self.diffs = expanded, details, diffs
     self:append(page, count)
-    self:render(self:build_lines())
+    self:draw()
   end)
+end
+
+---@class kiln.LogFocus
+---@field hash string full hash of a commit
+
+---Put the cursor on the commit of `focus` once the log lists it, loading the
+---pages down to it. A commit that is not listed, or only further down than
+---REACH, leaves the cursor where it is.
+---@param focus kiln.LogFocus
+function Log:focus(focus)
+  self.wanted = focus.hash
+end
+
+---Finds the line of the commit `hash`.
+---@param hash string
+---@return fun(view: kiln.View): integer?
+local function commit_line(hash)
+  return function(view)
+    return view:find_line(function(n)
+      return n.kind == "commit" and n.commit.hash == hash
+    end)
+  end
+end
+
+---Draw the log, with the cursor on the commit Log:focus() asked for. Inside
+---kiln.async.run.
+function Log:draw()
+  local line = self.wanted and commit_line(self.wanted)
+  self:render(self:build_lines(), line)
+  if line and not self.done and not line(self) then
+    self:reach(self.wanted)
+  else
+    self.wanted = nil
+  end
+end
+
+---Load the pages down to the commit `hash` and put the cursor on it, unless
+---it was moved meanwhile. Inside kiln.async.run.
+---@param hash string
+function Log:reach(hash)
+  local gen, loaded = self.generation, #self.commits
+  local win = self:win()
+  local cursor = win and vim.api.nvim_win_get_cursor(win)
+  self.loading = true
+  local res = self.repo:git(self:log_args(0, REACH, "%H"), { read = true })
+  local position = 0
+  for i, line in ipairs(vim.split(res.stdout, "\n", { plain = true })) do
+    if line == hash then
+      position = i
+      break
+    end
+  end
+  local n = position - loaded + LOAD_AHEAD
+  local page = position > loaded and self:fetch_page(loaded, n)
+  -- Listed again meanwhile: that listing looks for the commit itself.
+  if gen ~= self.generation or not self:valid() then
+    return
+  end
+  self.loading = false
+  self.wanted = nil
+  if not page or #self.commits ~= loaded then
+    return
+  end
+  self:append(page, n)
+  local stays = win
+    and vim.api.nvim_win_is_valid(win)
+    and vim.deep_equal(cursor, vim.api.nvim_win_get_cursor(win))
+  self:render(self:build_lines(), stays and commit_line(hash) or nil)
 end
 
 ---What the heading says is listed: the revisions, with full hashes, as a
@@ -170,15 +243,16 @@ function Log:fetch_label()
   return what
 end
 
+---The git command that lists `n` commits after the first `skip`.
 ---@param skip integer
----@param n? integer number of commits (a page by default)
----@return kiln.Commit[]|string|nil result # commits, an error message, or nil on an unborn branch
-function Log:fetch_page(skip, n)
-  n = n or config.options.log.page_size
+---@param n integer
+---@param format string
+---@return string[]
+function Log:log_args(skip, n, format)
   local args = {
     "log",
     "--no-show-signature",
-    "--format=" .. parse.LOG_FORMAT,
+    "--format=" .. format,
     "--decorate=full",
     "--date=format:%Y-%m-%d %H:%M",
     "--skip=" .. skip,
@@ -207,8 +281,15 @@ function Log:fetch_page(skip, n)
     end
   end
   table.insert(args, "--")
-  vim.list_extend(args, self.args.paths)
-  local res = self.repo:git(args, { read = true })
+  return vim.list_extend(args, self.args.paths)
+end
+
+---@param skip integer
+---@param n? integer number of commits (a page by default)
+---@return kiln.Commit[]|string|nil result # commits, an error message, or nil on an unborn branch
+function Log:fetch_page(skip, n)
+  n = n or config.options.log.page_size
+  local res = self.repo:git(self:log_args(skip, n, parse.LOG_FORMAT), { read = true })
   if res.code ~= 0 then
     -- No commits yet (unborn branch) is the common reason.
     local head = self.repo:git({ "rev-parse", "--verify", "-q", "HEAD" }, { read = true })
