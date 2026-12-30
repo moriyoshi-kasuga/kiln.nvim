@@ -233,7 +233,8 @@ The bracket keys below take a count, as the motions of Vim do, and all but
 		in before by default (|kiln-config-open_file|). A commit
 		opens the diff view of what it changed, as `gd` does, a
 		stash entry shows what it holds, and a branch opens its
-		log, as `gl` does.
+		log, as `gl` does. A heading of commits opens the diff
+		of them all, as `gd` does.
 		Other actions open the same in other kinds of windows. They
 		have no default keys, so that the keys of Vim keep
 		their meaning; see |kiln-open-mappings| to map them.
@@ -252,13 +253,16 @@ The bracket keys below take a count, as the motions of Vim do, and all but
 		(|kiln-config-view_switch|). |CTRL-O| goes back. The branch
 		view does not map `gb`, and in the status view `gs` goes
 		to the Staged section (|kiln-status|). `gl` opens
-		the log of the file or branch under the cursor, or the
-		log starting at the commit under the cursor; elsewhere
-		the log of HEAD. The log of a file starts at HEAD, even
-		when the file is listed inside a commit, unless HEAD does
-		not have that commit, as with one of another branch: it
-		starts at the commit then, and in the diff view at the
-		right side of the range.
+		the log of the file or branch under the cursor, the log
+		starting at the commit under the cursor, or on a heading
+		of commits, the log of those; elsewhere the log of HEAD.
+		The `Upstream:` line of the status names a branch, and
+		the first line of the diff view the commits of its range.
+		The log of a file starts at HEAD, even when the file is
+		listed inside a commit, unless HEAD does not have that
+		commit, as with one of another branch: it starts at the
+		commit then, and in the diff view at the right side of
+		the range.
 `gL`		Open the log of HEAD, whatever is under the cursor. In
 		the log view, it goes back to HEAD from the log of a
 		file, a commit or a branch.
@@ -267,12 +271,15 @@ The bracket keys below take a count, as the motions of Vim do, and all but
 		commit under the cursor or the selected commits together
 		(`{oldest}^..{newest}`). On a file of a commit, the file
 		is open there and the cursor on the same line. From a
-		log of one file, that file is open.
+		log of one file, that file is open. On a heading of
+		commits, it shows what they changed together: on
+		Unpushed, what a push would send, on Unpulled, what a
+		pull would bring, and in the branch view, what one side
+		added since the two parted.
 `gD`		Open the diff view from the commit under the cursor (or
 		the oldest selected one) to HEAD, including that commit
 		(`{commit}^..HEAD`). Named after `gd`, it looks at the
-		cursor, unlike other uppercase keys. On the oldest commit
-		of Unpushed, it shows what a push would send.
+		cursor, unlike other uppercase keys.
 `go`		Open |:Kiln-output|, the record of the git commands kiln
 		ran. It is a buffer of its own, not a view.
 `ga`		Open the file under the cursor at the line, with its

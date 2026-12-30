@@ -125,6 +125,7 @@ function M.open(ctx)
   local ui = require("kiln.ui")
   local at = M.at(view, view.nodes[ctx.range[1]])
   if not at then
+    ui.notify("nothing to open under the cursor")
     return
   end
   local new = at.new

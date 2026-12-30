@@ -480,10 +480,19 @@ local function branch_at(ctx)
   return n and n.branch
 end
 
+---The commits that the line under the cursor stands for together, such as a
+---heading of commits. In a selection, the commits selected count instead.
+---@param ctx kiln.Ctx
+---@return kiln.CommitRange?
+local function range_at(ctx)
+  local n = ctx._view.nodes[ctx.range[1]]
+  return ctx.range[1] == ctx.range[2] and n and n.range or nil
+end
+
 ---Open the log view of the same repository: of the file under the cursor,
 ---from HEAD or, when HEAD does not have the commit the file is listed at, from
----that commit; from the commit under the cursor, or of the branch under the
----cursor; else of HEAD.
+---that commit; from the commit under the cursor, of the branch under the
+---cursor, or of the commits of the heading under the cursor; else of HEAD.
 ---@param ctx kiln.Ctx
 function M.log_view(ctx)
   local opts = {
@@ -527,6 +536,8 @@ function M.log_view(ctx)
     opts.revs = { n.commit.hash }
   elseif b then
     opts.revs = { b.rev }
+  elseif range_at(ctx) then
+    opts.revs = range_at(ctx).revs
   end
   require("kiln").open(opts)
 end
@@ -629,14 +640,19 @@ local function commits_for_diff(ctx, key)
 end
 
 ---Open the diff view: of what the branch under the cursor changed since it
----left HEAD (`HEAD...<branch>`); of the commit under the cursor or the
----selected commits together (`<oldest>^..<newest>`), with the file under the
----cursor open.
+---left HEAD (`HEAD...<branch>`); of the commits of the heading under the
+---cursor; of the commit under the cursor or the selected commits together
+---(`<oldest>^..<newest>`), with the file under the cursor open.
 ---@param ctx kiln.Ctx
 function M.diff_view(ctx)
   local b = branch_at(ctx)
   if b then
     open_diff(ctx, "HEAD..." .. b.rev)
+    return
+  end
+  local range = range_at(ctx)
+  if range and range.diff then
+    open_diff(ctx, range.diff)
     return
   end
   local list = commits_for_diff(ctx, "gd")
@@ -661,8 +677,9 @@ end
 local COMMIT_LINES = { commit = true, meta = true, head = true }
 
 ---Open what is under the cursor: a file, at the line under the cursor; a
----commit, as the diff view of what it changed (as gd); a stash entry, by
----showing what it holds; a branch, as its log (as gl).
+---commit, or the commits of a heading, as the diff view of what they changed
+---(as gd); a stash entry, by showing what it holds; a branch, as its log (as
+---gl), and so commits without a diff to open.
 ---@param ctx kiln.Ctx
 function M.open(ctx)
   local n = ctx._view.nodes[ctx.range[1]]
@@ -673,6 +690,12 @@ function M.open(ctx)
       call(ctx, "expand", ctx)
     else
       M.diff_view(ctx)
+    end
+  elseif range_at(ctx) then
+    if range_at(ctx).diff then
+      M.diff_view(ctx)
+    else
+      M.log_view(ctx)
     end
   else
     call(ctx, "open", ctx)

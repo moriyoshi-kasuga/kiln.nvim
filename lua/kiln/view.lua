@@ -15,12 +15,17 @@ local ns = vim.api.nvim_create_namespace("kiln.view")
 ---@field line_hl? string highlight for the whole line
 ---@field virt? kiln.TextChunk[] shown at the right edge of the window, outside the text
 
+---@class kiln.CommitRange
+---@field diff? string the range of the diff view of them all; nil when there is none to open
+---@field revs string[] the revisions that list them in the log
+
 ---@class kiln.Node
 ---@field kind string "section"|"file"|"hunk"|"line"|"info"|"commit"|"meta" and so on
 ---@field id string stable identifier used to restore the cursor
 ---@field section? string status: key of the section the line belongs to
 ---@field files? kiln.StatusFile[] status: the files of a section heading
 ---@field foldable? boolean status: a heading of commits, which `=` folds
+---@field range? kiln.CommitRange the commits a line stands for together, such as a heading
 ---@field file? any the file of the line: kiln.StatusFile in the status view, a file of
 ---  kiln.CommitDetail on commit lines
 ---@field hunk? kiln.Hunk

@@ -24,6 +24,7 @@ local parse = require("kiln.parse")
 ---@field base? { hash: string, short: string } the merge base of a three-dot range
 ---@field left? string the left side as git takes it: the empty tree for the
 ---  parent of a root commit, as in `<root>^..<root>` from gd
+---@field listed? kiln.CommitRange the commits of the range, for their log
 ---@field folded table<string, boolean> sections folded down to their heading
 local Diff = setmetatable({}, { __index = View })
 Diff.__index = Diff
@@ -105,8 +106,8 @@ function Diff:refresh()
       left = vim.trim(empty.stdout)
       text = left .. ".." .. r.right
     end
-    local list, overflow =
-      commits.fetch(self.repo, { left == r.left and (r.left .. ".." .. r.right) or r.right, "--" })
+    local listed = left == r.left and (r.left .. ".." .. r.right) or r.right
+    local list, overflow = commits.fetch(self.repo, { listed, "--" })
     local args = vim.list_extend({ "diff" }, git.DIFF_FLAGS)
     vim.list_extend(args, { "--find-renames", text, "--" })
     local res = self.repo:git(args, { read = true, diff = true })
@@ -124,6 +125,7 @@ function Diff:refresh()
     end
     self.base = base
     self.left = left
+    self.listed = { revs = { listed } }
     self.error = res.code ~= 0 and git.summary(res) or nil
     self.files = res.code == 0 and parse.diff(res.stdout) or {}
     self.commits_list, self.overflow = list, overflow
@@ -191,7 +193,7 @@ function Diff:build_lines()
       { { "  (base ", "KilnInfo" }, { self.base.short, "KilnHash" }, { ")", "KilnInfo" } }
     )
   end
-  add(head, { kind = "head", id = "head" })
+  add(head, { kind = "head", id = "head", range = self.listed })
   if not self.loaded then
     return lines
   end
@@ -208,7 +210,7 @@ function Diff:build_lines()
         ("Commits (%d%s)"):format(#self.commits_list, self.overflow and "+" or ""),
         "KilnSection",
       },
-    }, { kind = "section", id = "s:commits", section = "commits" })
+    }, { kind = "section", id = "s:commits", section = "commits", range = self.listed })
     for _, c in ipairs(not self.folded.commits and self.commits_list or {}) do
       commits.add_lines(self, lines, c)
     end

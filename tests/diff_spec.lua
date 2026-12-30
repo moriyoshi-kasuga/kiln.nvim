@@ -226,12 +226,112 @@ return {
       -- Away from a commit, gd and gD have nothing to start from.
       for _, key in ipairs({ "gd", "gD" }) do
         open(dir, { view = "status" })
-        at("^Unpushed")
+        at("^Nothing to commit")
         local msgs, restore = capture()
         vim.cmd("normal " .. key)
         restore()
         assert(msgs[1] and msgs[1]:find("no commit under the cursor"), key)
       end
+    end,
+  },
+  {
+    "a heading of commits opens the diff of them all, or their log",
+    function()
+      -- main and its upstream have parted, and so have main and topic.
+      local dir = h.repo([[
+c() { git add -A && git commit -qm "$1"; }
+echo 0 > f && c base && git switch -qc theirs && echo t > t && c pulled
+git switch -q main && git switch -qc topic && echo o > o && c topic1
+git switch -q main && echo 1 > f && c one && echo 2 > f && c two
+git remote add origin /nonexistent && git update-ref refs/remotes/origin/main theirs
+git branch -q -u origin/main
+echo x > untracked]])
+      ---Press `key` on `pat` in a view, and give the first line of the view it opens.
+      local function press(opts, pat, key)
+        open(dir, opts)
+        at(pat)
+        vim.cmd("normal " .. vim.keycode(key))
+        h.settle()
+        return h.lines()[1]
+      end
+      local status, branch = { view = "status" }, { view = "branch" }
+      for _, key in ipairs({ "<CR>", "gd" }) do
+        local head = press(status, "^Unpushed", key)
+        assert(vim.startswith(head, "Diff: origin/main...HEAD"), head)
+        at("^M f ")
+        h.eq(0, vim.fn.search("^A t ", "nw"))
+        head = press(status, "^Unpulled", key)
+        assert(vim.startswith(head, "Diff: HEAD...origin/main"), head)
+        at("^A t ")
+        h.eq(0, vim.fn.search("^M f ", "nw"))
+      end
+      local function subjects()
+        local out = {}
+        for _, l in ipairs(h.lines()) do
+          table.insert(out, l:match("^%x+ .-(%w+)$"))
+        end
+        return out
+      end
+      h.eq("Log: origin/main..HEAD", press(status, "^Unpushed", "gl"))
+      h.eq({ "two", "one" }, subjects())
+      h.eq("Log: HEAD..origin/main", press(status, "^Unpulled", "gl"))
+      h.eq({ "pulled" }, subjects())
+      for _, key in ipairs({ "<CR>", "gl" }) do
+        h.eq("Log: origin/main", press(status, "^Upstream", key))
+        h.eq({ "pulled", "base" }, subjects())
+        -- The diff view has no other diff to open.
+        for _, pat in ipairs({ "^Diff", "^Commits" }) do
+          h.eq(
+            "Log: main~1..main",
+            press({ view = "diff", range = "main~1...main" }, pat, key),
+            pat .. key
+          )
+          h.eq({ "two" }, subjects())
+        end
+      end
+      -- The two sides of a branch in the branch view.
+      open(dir, branch)
+      at("^  topic")
+      vim.cmd("normal >")
+      at("Only in HEAD")
+      local head = press(branch, "Only in topic", "<CR>")
+      assert(vim.startswith(head, "Diff: HEAD...topic"), head)
+      at("^A o ")
+      press(branch, "Only in HEAD", "gl")
+      h.eq({ "two", "one" }, subjects())
+      -- Other headings have nothing to open, and say so.
+      local msgs, restore = capture()
+      h.eq("kilnstatus", (press(status, "^Untracked", "<CR>") and vim.bo.filetype))
+      restore()
+      h.eq({ "kiln: nothing to open under the cursor" }, msgs)
+    end,
+  },
+  {
+    "the heading of the commits no remote has opens them without an upstream",
+    function()
+      local dir = h.repo([[
+c() { git add -A && git commit -qm "$1"; }
+echo 0 > f && c base && git remote add origin /nonexistent
+git update-ref refs/remotes/origin/main HEAD && git switch -qc topic
+echo 1 > f && c one && echo 2 > g && c two]])
+      open(dir, { view = "status" })
+      at("^Unpushed to \\*")
+      vim.cmd("normal gd")
+      at("^M f ")
+      at("^A g ")
+      local oldest = vim.trim(h.sh(dir, "git rev-parse --short HEAD~"))
+      h.eq(("Diff: %s^..HEAD"):format(oldest), h.lines()[1])
+      open(dir, { view = "status" })
+      at("^Unpushed to \\*")
+      vim.cmd("normal gl")
+      at(" one$")
+      h.eq(0, vim.fn.search(" base$", "nw"))
+      -- A selection takes the commits in it, not the heading.
+      open(dir, { view = "status" })
+      at("^Unpushed to \\*")
+      vim.cmd("normal Vjgd")
+      at("^A g ")
+      h.eq(0, vim.fn.search("^M f ", "nw"))
     end,
   },
   {

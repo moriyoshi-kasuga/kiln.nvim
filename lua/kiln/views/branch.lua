@@ -237,11 +237,12 @@ end
 ---@param b kiln.Branch
 function Branch:add_compare(lines, b)
   local id = branch_id(b.ref)
-  local function add(chunks, suffix)
-    table.insert(
-      lines,
-      { chunks = chunks, node = { kind = "compare", id = id .. ":" .. suffix, parent = id } }
-    )
+  ---@param range? kiln.CommitRange
+  local function add(chunks, suffix, range)
+    table.insert(lines, {
+      chunks = chunks,
+      node = { kind = "compare", id = id .. ":" .. suffix, parent = id, range = range },
+    })
   end
   local cmp = self.compare[b.ref]
   if not cmp then
@@ -253,14 +254,16 @@ function Branch:add_compare(lines, b)
     return
   end
   ---@param other string the side the commits of the group are compared with
-  local function group(title, list, overflow, suffix, other)
+  ---@param from string `other`, as git takes it
+  ---@param to string the side that has the commits, as git takes it
+  local function group(title, list, overflow, suffix, other, from, to)
     if #list == 0 then
       return
     end
     add({
       { "    " },
       { ("%s (%d%s)"):format(title, #list, overflow and "+" or ""), "KilnHeaderLabel" },
-    }, suffix)
+    }, suffix, { diff = from .. "..." .. to, revs = { from .. ".." .. to } })
     for _, c in ipairs(list) do
       commits.add_lines(self, lines, c, { parent = id }, function(commit)
         local chunks = commit_format(commit)
@@ -274,8 +277,16 @@ function Branch:add_compare(lines, b)
       end, "      ")
     end
   end
-  group("Only in " .. b.name, cmp.only_branch, cmp.only_branch_overflow, "only-branch", "HEAD")
-  group("Only in HEAD", cmp.only_head, cmp.only_head_overflow, "only-head", b.name)
+  group(
+    "Only in " .. b.name,
+    cmp.only_branch,
+    cmp.only_branch_overflow,
+    "only-branch",
+    "HEAD",
+    "HEAD",
+    b.rev
+  )
+  group("Only in HEAD", cmp.only_head, cmp.only_head_overflow, "only-head", b.name, b.rev, "HEAD")
 end
 
 ---@class kiln.BranchItem

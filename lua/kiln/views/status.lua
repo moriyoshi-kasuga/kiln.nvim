@@ -24,6 +24,7 @@ local checks = require("kiln.checks")
 ---@field files kiln.StatusFile[] empty for commit sections
 ---@field commits? kiln.Commit[] set for commit sections
 ---@field overflow? boolean more commits than shown
+---@field range? kiln.CommitRange what its heading stands for, for commits that are no stashes
 ---@field format? fun(c: kiln.Commit): kiln.TextChunk[], kiln.TextChunk[]? how its commit lines look
 
 ---@class kiln.StatusView: kiln.CommitOwner
@@ -320,23 +321,47 @@ function Status:fetch_commit_sections(status, operation)
     return {}
   end
   local out = {}
-  local function add(key, title, args)
+  ---@param range fun(list: kiln.Commit[], overflow: boolean): kiln.CommitRange
+  local function add(key, title, args, range)
     local list, overflow = self:fetch_log(args)
-    table.insert(out, { key = key, title = title, files = {}, commits = list, overflow = overflow })
+    table.insert(out, {
+      key = key,
+      title = title,
+      files = {},
+      commits = list,
+      overflow = overflow,
+      range = range(list, overflow),
+    })
   end
   local up = status.upstream
   if up then
     -- No counts means the upstream is gone; the queries then find nothing.
     if (status.ahead or 1) > 0 then
-      add("unpushed", "Unpushed to " .. up, { "@{upstream}..HEAD", "--" })
+      add("unpushed", "Unpushed to " .. up, { "@{upstream}..HEAD", "--" }, function()
+        return { diff = up .. "...HEAD", revs = { up .. "..HEAD" } }
+      end)
     end
     if (status.behind or 1) > 0 then
-      add("unpulled", "Unpulled from " .. up, { "HEAD..@{upstream}", "--" })
+      add("unpulled", "Unpulled from " .. up, { "HEAD..@{upstream}", "--" }, function()
+        return { diff = "HEAD..." .. up, revs = { "HEAD.." .. up } }
+      end)
     end
   elseif not (operation and operation.name == "rebase") then
     local remotes = self.repo:git({ "remote" }, { read = true })
     if remotes.code == 0 and vim.trim(remotes.stdout) ~= "" then
-      add("unpushed", "Unpushed to *", { "HEAD", "--not", "--remotes", "--" })
+      add(
+        "unpushed",
+        "Unpushed to *",
+        { "HEAD", "--not", "--remotes", "--" },
+        function(list, overflow)
+          -- No branch to compare with: from the oldest commit, when it is listed.
+          local oldest = not overflow and list[#list]
+          return {
+            diff = oldest and oldest.short .. "^..HEAD" or nil,
+            revs = { "HEAD", "--not", "--remotes" },
+          }
+        end
+      )
     end
   end
   table.insert(out, self:fetch_stashes())
@@ -535,6 +560,7 @@ function Status:build_lines()
       {
         kind = "head",
         id = "upstream",
+        range = { revs = { st.upstream } },
       }
     )
   end
@@ -636,6 +662,7 @@ function Status:build_lines()
         section = section.key,
         files = section.files,
         foldable = section.commits ~= nil,
+        range = section.range,
       }
       local label = ("%s (%d%s)"):format(section.title, count, section.overflow and "+" or "")
       add({ { label, "KilnSection" } }, snode)
