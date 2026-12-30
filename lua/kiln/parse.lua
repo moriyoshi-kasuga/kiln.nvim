@@ -497,6 +497,23 @@ function M.log(out)
   return commits
 end
 
+---Parse `git log --format=%x00%H --name-status` of one file: its path in each
+---commit that changed it, by hash.
+---@param out string
+---@return table<string, string>
+function M.log_names(out)
+  local names = {}
+  for _, record in ipairs(split(out, "\0")) do
+    local hash = record:match("^%x+")
+    -- The last column, which is the new name of a rename.
+    local path = record:match("\t([^\t\n]*)\n*$")
+    if hash and path then
+      names[hash] = M.unquote(path)
+    end
+  end
+  return names
+end
+
 ---@class kiln.CommitDetail
 ---@field author string
 ---@field author_date string

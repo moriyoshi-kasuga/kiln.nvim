@@ -175,6 +175,73 @@ git switch -qc side HEAD~50 && git commit -q --allow-empty -m s1 && git switch -
     end,
   },
   {
+    "the log of a file goes on past its renames, page by page",
+    function()
+      require("kiln").setup({ log = { page_size = 2 } })
+      local ok, err = pcall(function()
+        -- Commits that do not touch the file stand between those that do, and
+        -- the file is renamed twice.
+        local dir = h.repo([[
+c() { git add -A && git commit -qm "$1"; }
+other() { echo "$1" > other && c "other$1"; }
+mkdir d && seq 9 > d/a && c one && other 1 && echo x >> d/a && c two && other 2 && other 3
+git mv d/a 'd/b c' && c three && other 4 && echo y >> 'd/b c' && c four && other 5
+git mv 'd/b c' d/e && c five && echo z >> d/e && c six && git config log.follow true]])
+        vim.cmd.cd(dir)
+        vim.cmd("silent! only")
+        vim.cmd("enew")
+        local function view()
+          return require("kiln.view").of_buf(vim.api.nvim_get_current_buf())
+        end
+        ---What the log of `args` lists, with every page loaded.
+        local function subjects(args)
+          vim.cmd("Kiln log kind=replace " .. args)
+          h.settle()
+          for _ = 1, 10 do
+            vim.api.nvim_win_set_cursor(0, { #h.lines(), 0 })
+            view():load_more()
+            h.settle()
+          end
+          h.eq(true, view().done)
+          return vim.tbl_map(function(c)
+            return c.subject
+          end, view().commits)
+        end
+        local all = { "six", "five", "four", "three", "two", "one" }
+        h.eq(all, subjects("-- d/e"))
+        h.eq(all, subjects("--follow -- d/e"))
+        h.eq({ "six", "five" }, subjects("--no-follow -- d/e"))
+        h.eq(all, subjects("-- d"))
+        h.eq(11, #subjects("--"))
+        ---The line gd or gD goes to from the commit `subject`.
+        local function open(subject, key)
+          vim.api.nvim_win_set_cursor(0, { vim.fn.match(h.lines(), " " .. subject .. "$") + 1, 0 })
+          vim.cmd("normal " .. key)
+          h.settle()
+          local line = vim.api.nvim_get_current_line()
+          vim.cmd([[execute "normal \<C-o>"]])
+          h.settle()
+          return line
+        end
+        subjects("-- d/e")
+        h.eq("M d/e  +1 -0", open("six", "gd"))
+        h.eq("R d/e (from d/b c)", open("five", "gd"))
+        h.eq("M d/b c  +1 -0", open("four", "gd"))
+        h.eq("M d/a  +1 -0", open("two", "gd"))
+        -- Up to HEAD, the file has the name it has there.
+        assert(vim.startswith(open("two", "gD"), "R d/e (from d/a)"))
+        -- git follows the lines of a file itself.
+        vim.cmd.edit("d/e")
+        vim.cmd("10Kiln log kind=replace")
+        h.settle()
+        h.eq({ "two" }, { view().commits[1].subject, view().commits[2] })
+        h.eq("M d/a  +1 -0", open("two", "gd"))
+      end)
+      require("kiln").setup({})
+      assert(ok, err)
+    end,
+  },
+  {
     ":Kiln log with a range lists the commits that changed the lines",
     function()
       -- Line 2 is changed by two, line 5 by five.
@@ -383,7 +450,7 @@ perl -pi -e 's/^1$/0\n1/' f && git add f && perl -pi -e 's/^9$/nine/' f]])
     function()
       local dir = h.repo(
         "echo 1 > f && git add f && git commit -qm c1 && git switch -qc side"
-          .. " && echo 1 > side.txt && git add side.txt && git commit -qm s1"
+          .. " && echo side > side.txt && git add side.txt && git commit -qm s1"
           .. " && echo 2 > side.txt && git commit -qam s2 && git switch -q main"
           .. " && echo 2 > f && git commit -qam c2 && echo 3 > f && git stash -q"
       )

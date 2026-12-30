@@ -259,6 +259,23 @@ return {
     end,
   },
   {
+    "the names a file had, from the log that follows it",
+    function()
+      local a, b, c, d = ("a"):rep(40), ("b"):rep(40), ("c"):rep(40), ("d"):rep(40)
+      h.eq(
+        { [a] = "new", [b] = "t\tq", [c] = "old name" },
+        require("kiln.parse").log_names(table.concat({
+          ('\0%s\n\nR087\t"t\\tq"\tnew\n'):format(a),
+          ('\0%s\n\nM\t"t\\tq"\n'):format(b),
+          ("\0%s\n\nA\told name\n"):format(c),
+          -- A merge tells no name.
+          ("\0%s\n"):format(d),
+        }))
+      )
+      h.eq({}, require("kiln.parse").log_names(""))
+    end,
+  },
+  {
     "maps a range of lines of the new side of a diff to the old side",
     function()
       local function hunk(os, oc, ns, nc)

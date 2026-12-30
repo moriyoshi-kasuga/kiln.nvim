@@ -20,6 +20,9 @@ local ui = require("kiln.ui")
 ---@field search? string commit messages are limited to those matching it
 ---@field label? string what the heading says is listed, as of the last refresh
 ---@field wanted? string hash of the commit to put the cursor on once it is listed
+---@field follow boolean the log goes on past the renames of its file
+---@field names table<string, string> the path of its file in the commits, by hash, once it is
+---  known to have had several
 local Log = setmetatable({}, { __index = View })
 Log.__index = Log
 
@@ -89,6 +92,18 @@ function M.args_text(args)
   return View.args_text(words)
 end
 
+---The revision a log of `revs` starts at, when they name one.
+---@param revs string[]
+---@return string?
+local function start_of(revs)
+  for _, rev in ipairs(revs) do
+    if not rev:find("^[-^]") then
+      local right = rev:match("%.%.%.?(.*)$") or rev
+      return right ~= "" and right or "HEAD"
+    end
+  end
+end
+
 ---Open the log of the commits that changed `lines`, as `git log -L` lists
 ---them: from the revision the lines are of, or from the one `opts.revs` names,
 ---or HEAD, in which git has them.
@@ -99,13 +114,7 @@ function M.open_lines(repo, lines, opts)
   local win = vim.api.nvim_get_current_win()
   async.run(function()
     local revs = vim.list_extend({}, opts.revs or {})
-    local from ---@type string? the revision the user gave
-    for _, rev in ipairs(revs) do
-      if not from and not rev:find("^[-^]") then
-        from = rev:match("%.%.%.?(.*)$") or rev
-        from = from ~= "" and from or "HEAD"
-      end
-    end
+    local from = start_of(revs)
     local at = lines ---@type kiln.Lines?
     if from or not lines.rev or lines.rev == "" or lines.stash then
       at = require("kiln.place").lines_in(repo, lines, from or "HEAD")
@@ -137,6 +146,8 @@ end
 function M.new(repo, args)
   local self = View.new(Log, "log", repo, M.args_text(args)) --[[@as kiln.LogView]]
   self.args = args
+  self.follow = false
+  self.names = {}
   self:reset()
   vim.api.nvim_create_autocmd("CursorMoved", {
     buffer = self.buf,
@@ -161,6 +172,59 @@ function Log:file()
       return path
     end
   end
+end
+
+---The path of that file in the commit `hash`, where it may have had another
+---name.
+---@param hash string
+---@return string?
+function Log:file_in(hash)
+  return self.names[hash] or self:file()
+end
+
+---Whether to follow the file of the log through its renames. The options
+---given to the log decide, else it is done for one path that is no directory,
+---which git cannot follow.
+---@return boolean
+function Log:follows()
+  if #self.args.paths ~= 1 then
+    return false
+  end
+  for _, rev in ipairs(self.args.revs) do
+    if rev == "--follow" or rev == "--no-follow" then
+      return rev == "--follow"
+    end
+  end
+  local stat = vim.uv.fs_lstat(vim.fs.joinpath(self.repo.root, self.args.paths[1]))
+  return not (stat and stat.type == "directory")
+end
+
+---Learn the names the file of the log had, when the oldest commit listed does
+---not have it by the name it has now. The log does not tell them: git takes
+---no --name-status next to -L. Inside kiln.async.run.
+function Log:learn_names()
+  local path, oldest = self:file(), self.commits[#self.commits]
+  if not path or not oldest or self.names[oldest.hash] then
+    return
+  end
+  if not self.follow and self.args.paths[1] then
+    return
+  end
+  local has = self.repo:git({ "cat-file", "-e", oldest.hash .. ":" .. path }, { read = true })
+  if has.code == 0 then
+    return
+  end
+  local res = self.repo:git({
+    "log",
+    "--no-show-signature",
+    "--follow",
+    "--format=%x00%H",
+    "--name-status",
+    start_of(self.args.revs) or "HEAD",
+    "--",
+    path,
+  }, { read = true })
+  self.names = vim.tbl_extend("force", self.names, parse.log_names(res.stdout))
 end
 
 ---List only the commits whose message matches `pattern` (a regular
@@ -190,6 +254,7 @@ function Log:refresh()
   local count = math.max(config.options.log.page_size, #self.commits)
   async.run(function()
     commits.load_carried(self)
+    self.follow = self:follows()
     local page = self:fetch_page(0, count)
     local label = self:fetch_label()
     if gen ~= self.generation or not self:valid() then
@@ -237,6 +302,7 @@ function Log:draw()
   else
     self.wanted = nil
   end
+  self:learn_names()
 end
 
 ---Load the pages down to the commit `hash` and put the cursor on it, unless
@@ -316,6 +382,9 @@ function Log:log_args(skip, n, format)
     "-n",
     tostring(n),
   }
+  -- Given either way: `log.follow` would follow a file without the log
+  -- knowing it, and pages of such a log are not taken with --skip.
+  table.insert(args, self.follow and "--follow" or "--no-follow")
   -- Revisions may include options such as --all or --author=. The commits a
   -- stash entry is made of are no history of their own: the options that
   -- list every ref leave them out.
@@ -346,7 +415,11 @@ end
 ---@return kiln.Commit[]|string|nil result # commits, an error message, or nil on an unborn branch
 function Log:fetch_page(skip, n)
   n = n or config.options.log.page_size
-  local res = self.repo:git(self:log_args(skip, n, parse.LOG_FORMAT), { read = true })
+  -- With --follow, --skip counts the commits git goes past, not those it
+  -- lists, and misses the renames in them: the page is cut out here instead.
+  local cut = self.follow and skip or 0
+  local args = self:log_args(skip - cut, n + cut, parse.LOG_FORMAT)
+  local res = self.repo:git(args, { read = true })
   if res.code ~= 0 then
     -- No commits yet (unborn branch) is the common reason.
     local head = self.repo:git({ "rev-parse", "--verify", "-q", "HEAD" }, { read = true })
@@ -355,7 +428,7 @@ function Log:fetch_page(skip, n)
     end
     return git.summary(res)
   end
-  return parse.log(res.stdout)
+  return vim.list_slice(parse.log(res.stdout), cut + 1)
 end
 
 ---@param page kiln.Commit[]|string|nil
@@ -394,6 +467,7 @@ function Log:load_more()
     end
     self:append(page)
     self:render(self:build_lines())
+    self:learn_names()
   end)
 end
 

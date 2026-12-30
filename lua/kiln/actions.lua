@@ -604,7 +604,9 @@ local function diff_focus(ctx, right)
     }
   end
   if view.name == "log" then
-    local path = (view --[[@as kiln.LogView]]):file()
+    local log = view --[[@as kiln.LogView]]
+    -- By its name on the right side: that of HEAD without `right`.
+    local path = right and log:file_in(right) or log:file()
     return path and { path = path }
   end
 end

@@ -86,6 +86,12 @@ records: https://github.com/moriyoshi-kasuga/kiln.nvim/tree/main/docs/adr
 			argument is a path, `kind=` included.
 			|kiln-log|
 
+			The log of one file goes on past its renames, as
+			with the option `--follow` of `git log`, and so into
+			the file it was copied from when git finds one. git
+			may miss commits where branches that renamed the
+			file were merged. `--no-follow` stops at the rename.
+
 			With a [range], only the commits that changed those
 			lines of the current file are listed, as `git log
 			-L` finds them, and no {path} is taken. The lines
@@ -294,11 +300,11 @@ The bracket keys below take a count, as the motions of Vim do, and all but
 		commit under the cursor or the selected commits together
 		(`{oldest}^..{newest}`). On a file of a commit, the file
 		is open there and the cursor on the same line. From a
-		log of one file, that file is open. On a heading of
-		commits, it shows what they changed together: on
-		Unpushed, what a push would send, on Unpulled, what a
-		pull would bring, and in the branch view, what one side
-		added since the two parted.
+		log of one file, that file is open, by the name it had
+		then. On a heading of commits, it shows what they
+		changed together: on Unpushed, what a push would send,
+		on Unpulled, what a pull would bring, and in the branch
+		view, what one side added since the two parted.
 `gD`		Open the diff view from the commit under the cursor (or
 		the oldest selected one) to HEAD, including that commit
 		(`{commit}^..HEAD`). Named after `gd`, it looks at the

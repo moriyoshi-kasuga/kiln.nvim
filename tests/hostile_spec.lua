@@ -31,6 +31,7 @@ local HOSTILE = {
   ["format.pretty"] = "oneline",
   ["log.abbrevCommit"] = "true",
   ["log.date"] = "relative",
+  ["log.follow"] = "true",
   ["log.decorate"] = "full",
   ["log.showRoot"] = "false",
   ["log.showSignature"] = "true",
